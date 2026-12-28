@@ -1,0 +1,211 @@
+.cargo/config.toml
+  s_0adc2898f52277::t_9b1731ef361999 1-3
+.env.example
+  s_0adc2898f52277::t_4e1a820dde6720 1-3
+.gitattributes
+  s_0adc2898f52277::t_2ab2a51a01d836 1-3
+.gitignore
+  s_0adc2898f52277::t_e0634c815d05f0 1-16
+Cargo.lock
+  s_0adc2898f52277::t_41ab9db29e0fc0 1-4356
+Cargo.toml
+  s_0adc2898f52277::t_2c01b91bd54f95 1-40
+LICENSE
+  s_0adc2898f52277::t_34640891f8d35f 1-21
+README.en.md
+  s_0adc2898f52277::t_3fe225b374cdcb 1-232
+README.md
+  s_0adc2898f52277::t_67282d90501864 1-3
+README.upstream.md
+  s_0adc2898f52277::t_067c5ae46a0a60 1-236
+README.zh-CN.md
+  s_0adc2898f52277::t_844088f2e93b98 1-8
+assets/settings.html
+  s_0adc2898f52277::t_54362df6b9ec16 1-619
+build.rs
+  s_0adc2898f52277::t_9338ae8dfca2ca 1-26
+defaults/SETTINGS.md
+  s_0adc2898f52277::t_84223779e81585 1-168
+defaults/openai.toml
+  s_0adc2898f52277::t_285733da098921 1-11
+defaults/prompts/deepseek/notes.toml
+  s_0adc2898f52277::t_2f8ce3c33773db 1-57
+defaults/prompts/deepseek/quick.md
+  s_0adc2898f52277::t_8be6c43d1aed1d 1-28
+defaults/prompts/deepseek/system.md
+  s_0adc2898f52277::t_f38a2fae04ab2f 1-168
+defaults/prompts/deepseek/tools.toml
+  s_0adc2898f52277::t_ded932b4fd7f0d 1-72
+defaults/prompts/live/listen.md
+  s_0adc2898f52277::t_643f7005d79558 1-14
+defaults/prompts/live/questions.toml
+  s_0adc2898f52277::t_52fa34909e485b 1-13
+defaults/prompts/live/watch.md
+  s_0adc2898f52277::t_77438d8700a5f1 1-22
+defaults/prompts/openai/notes.toml
+  s_0adc2898f52277::t_ba22dcbd9a25f1 1-38
+defaults/prompts/openai/quick.md
+  s_0adc2898f52277::t_45704079e41b24 1-28
+defaults/prompts/openai/system.md
+  s_0adc2898f52277::t_ec91f0154cf8f5 1-130
+defaults/prompts/openai/tools.toml
+  s_0adc2898f52277::t_be6ad3b7580c1c 1-62
+defaults/settings.toml
+  s_0adc2898f52277::t_30380f51403c93 1-120
+defaults/设置说明.md
+  s_0adc2898f52277::t_226f016ec02efb 1-168
+src/accounts.rs
+  s_0adc2898f52277::t_4f9892757379e5 1-481
+src/action.rs
+  s_0adc2898f52277::t_4b3959ae289590 1-887
+src/agent.rs
+  s_0adc2898f52277::t_048da909315dc7 1-3802
+src/agent_tests.rs
+  s_0adc2898f52277::t_bc9f126f14ba6b 1-3358
+src/annotate.rs
+  s_0adc2898f52277::t_19c9b41099e5f1 1-2294
+src/annotate_demo.rs
+  s_0adc2898f52277::t_a2e6d41e9bc6ae 1-199
+src/annotate_window.rs
+  s_0adc2898f52277::t_09687f5f1772fe 1-618
+src/app.rs
+  s_0adc2898f52277::t_27188bf6865fa4 1-457
+src/audio.rs
+  s_0adc2898f52277::t_9c5056f635d9eb 1-517
+src/auth.rs
+  s_0adc2898f52277::t_5207f497cc05f7 1-34
+src/ball.rs
+  s_0adc2898f52277::t_751481ba2487d8 1-1833
+src/bench.rs
+  s_0adc2898f52277::t_c23722076bd7bd 1-81
+src/bin/terminal.rs
+  s_0adc2898f52277::t_6bd3e8095a4fcf 1-17
+src/capture.rs
+  s_0adc2898f52277::t_4b26dc9637f8a4 1-281
+src/chatgpt.rs
+  s_0adc2898f52277::t_6e95a20e96cd4c 1-854
+src/chord.rs
+  s_0adc2898f52277::t_da39c5c3c12df9 1-263
+src/config.rs
+  s_0adc2898f52277::t_972084e5c193a6 1-897
+src/console_input.rs
+  s_0adc2898f52277::t_dd1021d63d47da 1-115
+src/conversation.rs
+  s_0adc2898f52277::t_b59bcece64804c 1-513
+src/crops.rs
+  s_0adc2898f52277::t_9c700d1b2bbbc0 1-351
+src/displays.rs
+  s_0adc2898f52277::t_ec82fef1dbf8c8 1-270
+src/executor.rs
+  s_0adc2898f52277::t_9e4ce16a96d256 1-1855
+src/frame.rs
+  s_0adc2898f52277::t_69c617ee27c6f6 1-1118
+src/frame_history.rs
+  s_0adc2898f52277::t_75436210d2f104 1-189
+src/input.rs
+  s_0adc2898f52277::t_9f197a0263aca0 1-454
+src/input_hook.rs
+  s_0adc2898f52277::t_4e9907e1101140 1-686
+src/kept.rs
+  s_0adc2898f52277::t_52cc6712e66f51 1-248
+src/kept_tests.rs
+  s_0adc2898f52277::t_4b95322341875c 1-214
+src/key.rs
+  s_0adc2898f52277::t_dc87ee17cd0780 1-155
+src/keys.rs
+  s_0adc2898f52277::t_d7ed5df4846715 1-227
+src/ledger.rs
+  s_0adc2898f52277::t_ea06e2aa1c1f21 1-318
+src/level_meter.rs
+  s_0adc2898f52277::t_3a0cb742601410 1-194
+src/listener.rs
+  s_0adc2898f52277::t_00cacebbba2c02 1-485
+src/live_rtc.rs
+  s_0adc2898f52277::t_2cb25340ed8d09 1-484
+src/log.rs
+  s_0adc2898f52277::t_1217353f03018a 1-248
+src/main.rs
+  s_0adc2898f52277::t_5cf78d714049f3 1-634
+src/memory.rs
+  s_0adc2898f52277::t_99797626ddfb38 1-429
+src/open_mic.rs
+  s_0adc2898f52277::t_5f4626b3dfd0e0 1-356
+src/open_mic_tests.rs
+  s_0adc2898f52277::t_6bc5be9e0abf74 1-313
+src/overlay.rs
+  s_0adc2898f52277::t_7351ac3bccd577 1-562
+src/phrases.rs
+  s_0adc2898f52277::t_bb0a5f627ee9d3 1-106
+src/pointer_lease.rs
+  s_0adc2898f52277::t_76b79366c4eff0 1-175
+src/prompts.rs
+  s_0adc2898f52277::t_96ca6475efaec3 1-571
+src/push_to_talk.rs
+  s_0adc2898f52277::t_b3f42a7301db29 1-626
+src/push_to_talk_tests.rs
+  s_0adc2898f52277::t_e8e4f71ba0b4e1 1-1247
+src/replay.rs
+  s_0adc2898f52277::t_6d464e1a77d4cf 1-452
+src/settings_window.rs
+  s_0adc2898f52277::t_3a5f1b9fc8ad64 1-920
+src/sim.rs
+  s_0adc2898f52277::t_8f79be17734e7d 1-429
+src/start_menu.rs
+  s_0adc2898f52277::t_4fa854909d76a3 1-127
+src/track.rs
+  s_0adc2898f52277::t_70400c2c06de34 1-793
+src/transcriber.rs
+  s_0adc2898f52277::t_7f1b2dcfd2e1c0 1-415
+src/tray.rs
+  s_0adc2898f52277::t_6288c24dd9f6b1 1-201
+src/trouble.rs
+  s_0adc2898f52277::t_b4f3b5570ce3fe 1-158
+src/type_box.rs
+  s_0adc2898f52277::t_76d3f2631db717 1-355
+src/ui.rs
+  s_0adc2898f52277::t_e72337997951cc 1-143
+src/vision.rs
+  s_0adc2898f52277::t_3d2dc92e7039f8 1-1141
+src/voice.rs
+  s_0adc2898f52277::t_77c57db94a7e18 1-312
+src/wincrypt.rs
+  s_0adc2898f52277::t_4af0f7ce9307d9 1-89
+src/write_along.rs
+  s_0adc2898f52277::t_f535196ee1d615 1-392
+testdata/sim/answer.json
+  s_0adc2898f52277::t_778d6acf9eb977 1-84
+testdata/sim/dual.json
+  s_0adc2898f52277::t_2b15d63573137a 1-548
+testdata/sim/keypad.json
+  s_0adc2898f52277::t_f821cd619da76b 1-126
+testdata/sim/sim.json
+  s_0adc2898f52277::t_e6889b37eb7458 1-495
+testdata/sim/watch.json
+  s_0adc2898f52277::t_c898b20f72bef0 1-71
+tools/licenses/webview2-sdk.txt
+  s_0adc2898f52277::t_d0c7bd36fa0ba0 1-27
+tools/make_answer.py
+  s_0adc2898f52277::t_6af362e6dc976d 1-78
+tools/make_dual.py
+  s_0adc2898f52277::t_6ac9c9a383ff24 1-56
+tools/make_sim.py
+  s_0adc2898f52277::t_9badef31bde343 1-168
+tools/third_party.py
+  s_0adc2898f52277::t_16f987203cfae2 1-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "44e66ca56ba0da90fea6a1b7527eec4e05bc6bc3",
+  "prompts": {},
+  "sessions": {
+    "s_0adc2898f52277": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f4485-8e39-7e12-ba7d-bb05e1a1959b",
+        "model": "codex-proxy-codex/gpt-6.2-sol"
+      },
+      "human_author": "小赵小赵丶天天睡觉 <1614130632@qq.com>"
+    }
+  }
+}
