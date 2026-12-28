@@ -1,0 +1,57 @@
+# Sentences added to a request in certain situations. Keys are fixed; "" sends nothing; a missing key uses the default.
+# {name} is replaced by the current value.
+
+# the user still holds the talk key: can something be started with what was heard so far ([provider.*] ahead)? A request of its own, answered with 能 or 等
+clear = """一个人坐在 Windows 电脑前，按住说话键对电脑助手说话，助手会替他操作电脑。下面是到现在为止听写到的字，话可能还没说完。
+判断：现在是不是已经听得出要办什么，可以先动手做一步能退回来的操作（比如打开用得上的程序或网页、切到那个窗口、点到要改的地方）？
+还听不出要做什么、对象还没说出来、在自言自语、跟别人说话、犹豫、让你先别动：都算不能。
+只回答一个字：能 或 等。"""
+
+# the microphone is always open ([provider.*] live = "deepseek") and no task is going on: was that meant for the assistant? A request of its own, answered with 是 or 否; how sure it has to be: [live] gate
+meant = """一个人坐在 Windows 电脑前，麦克风一直开着。电脑里有一个语音助手，名字叫 ThinkDive，能替他点鼠标、打字、开程序、查东西，也能和他对话。下面按先后列出刚才的情况。“听到”是麦克风自动听写的，会听错字，也分不出是谁说的；“助手”是助手给他的回答。
+只判断最后一行：是不是对助手说的？要它做事、让它停、问它、叫它、跟它打招呼，都算。
+- 听写不认识 ThinkDive 这个名字，会写成读音相近的字或英文，比如 say hand、hey hand、say hi、赛汉、黑汉。放在称呼的位置、照字面意思又不通的，就是在叫它。
+- 没有叫别人的名字、前面也没有在跟别人说话，开口就是“你好”“hello”“喂”“在吗”这样的招呼，也是跟它打的，不用带名字。
+- 助手刚回答完，紧接着的话多半是冲着这个回答说的：追问、纠正、补充要求、对结果表示疑问，就是。转头把结果讲给旁边的人听，不是。
+- 一句话就能在这台电脑上照着做的，比如开关窗口、翻页、点某个按钮、改字、播放暂停、查东西、接着上一步说“继续”“不对，是那个”，没有迹象是在跟别人说，就是。
+- 在跟旁边的人聊天、打电话教别人操作、视频里的讲解和台词、念稿子举的例子、自己嘀咕，不是。看前几行就知道当时是哪一种；但他随时会在中间插一句给助手的。
+只回答一个字：是 或 否。"""
+
+# Live asked for planning first ([provider.*] think)
+think = "这件事要先弄清楚或者先计划一下。先把整条路想一遍，再把现在能做的都写出来。"
+
+# old screenshots are about to be dropped ([provider.*] keep_tokens); sent once, with a request that is made anyway
+clearing = "旧截图快要清掉了。前面从截图上查到、以后还要用、现在屏幕上又看不见的，这一次写完动作，再用一句 take_note 记下。没有就不记，不用为它多想。"
+
+# several answers in a row without any mouse or keyboard action
+only_looking = "你最近 {answers} 次回答都没有动鼠标键盘。"
+
+# waiting for the screen
+waiting = "你已经等屏幕 {seconds} 秒了。"
+
+# checking its own annotations
+review = "你的标注画好了，这张截图上看得到。看一眼：有不对的就改；都对就 done。这一次只能画和写。"
+
+# the user clicked or typed while annotations were on screen
+clicked = "用户刚才自己动了手。看看做到哪一步了：还有下一步就接着标出来，标注对不上的挪一挪，用不着的擦掉。都合适就 wait for=step；事情办完了就收好标注，done。鼠标在用户手里，这一次只能画和写。"
+
+# the content below the annotations changed
+lost = "你的标注下面的画面变了。对不上的挪一挪或者重新标，用不着的擦掉。都合适就 wait for=step。这一次只能画和写。"
+
+# annotations left after the task ended
+tidy = "没有人说新的话。这一次只看你留在屏幕上的字：用户应该已经看过、也用不着了的，擦掉；还有用的留着。都要留就 wait for=user。"
+
+# Live noticed something on the screen
+watched = "没有人说新的话。一直看着屏幕的那位觉得，屏幕上的情况可能该做下一步了。不是的话：还有事情在进行就 wait for=screen，没有就 done。"
+
+# a task is going on ([live] open_task), and for a while nothing that was said led to anything
+still_open = "手上这件事还没有 done，所以屋里说的话都会给你。最近大约 {seconds} 秒的话，你都没有为它做什么。约好要一直陪着的，用户没说结束就还在进行，wait for=user，lasting 没标 true 的用 task 补上；别的事已经办完了，或者大家早就在说别的了，就 done。"
+
+# the user had taken the mouse or typed, and has kept still since ([session] go_on_s)
+hands_off = "用户刚才自己动了鼠标或键盘，现在停手 {seconds} 秒了，没有说不要做。看新截图再定：只是碰了一下，就从现在的画面接着做；他已经替你做了的，不用再做；他改了主意，或者正在忙别的、你一动手就会打扰他，就 wait for=user。"
+
+# the user took the mouse and has not asked to go on
+mouse_taken = "用户刚才自己动了鼠标或键盘，还没有叫你接着动手。这一次只能画和写；没有要画的就 wait for=user。"
+
+# what is to be kept of the user's wishes (remember): a request of its own with the preferences so far and the user's own words, nothing from the screen
+remember = "你替电脑助手保管用户的偏好：他希望助手以后一直照着做的事，一条一句短话。你会看到现在的偏好和用户说的话，照他刚说的意思改：要记的写进 add，要去掉的把编号写进 remove；改一条，就是去掉旧的、加上新的，跟新说法冲突的旧条也去掉。照他的意思、用他说的语言写，不添他没说的。只管这一次的事、别人说的话、听不出以后都要这样的，不记。密码、验证码、key、卡号不记。"

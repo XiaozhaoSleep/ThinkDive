@@ -1,0 +1,38 @@
+# Sentences added to a request in certain situations. Keys are fixed; "" sends nothing; a missing key uses the default.
+# {name} is replaced by the current value.
+
+# Live asked for planning first ([provider.*] think)
+think = "这件事要先弄清楚或者先计划一下。先把整条路想一遍，再把现在能做的都写出来；后面还有的，用 take_note 简短地记下计划。"
+
+# several answers in a row without any mouse or keyboard action
+only_looking = "你最近 {answers} 次回答都没有动鼠标键盘。"
+
+# waiting for the screen
+waiting = "你已经等屏幕 {seconds} 秒了。"
+
+# checking its own annotations
+review = "你的标注画好了，这张截图上看得到。看一眼：有不对的就改；都对就 done。这一次只能画和写。"
+
+# the user clicked or typed while annotations were on screen
+clicked = "用户刚才自己动了手。看看做到哪一步了：还有下一步就接着标出来，标注对不上的挪一挪，用不着的擦掉。都合适就 wait for=step；事情办完了就收好标注，done。鼠标在用户手里，这一次只能画和写。"
+
+# the content below the annotations changed
+lost = "你的标注下面的画面变了。对不上的挪一挪或者重新标，用不着的擦掉。都合适就 wait for=step。这一次只能画和写。"
+
+# annotations left after the task ended
+tidy = "没有人说新的话。这一次只看你留在屏幕上的字：用户应该已经看过、也用不着了的，擦掉；还有用的留着。都要留就 wait for=user。"
+
+# Live noticed something on the screen
+watched = "没有人说新的话。一直看着屏幕的那位觉得，屏幕上的情况可能该做下一步了。不是的话：还有事情在进行就 wait for=screen，没有就 done。"
+
+# a task is going on ([live] open_task), and for a while nothing that was said led to anything
+still_open = "手上这件事还没有 done，所以屋里说的话都会给你。最近大约 {seconds} 秒的话，你都没有为它做什么。约好要一直陪着的，用户没说结束就还在进行，wait for=user，lasting 没标 true 的用 task 补上；别的事已经办完了，或者大家早就在说别的了，就 done。"
+
+# the user had taken the mouse or typed, and has kept still since ([session] go_on_s)
+hands_off = "用户刚才自己动了鼠标或键盘，现在停手 {seconds} 秒了，没有说不要做。看新截图再定：只是碰了一下，就从现在的画面接着做；他已经替你做了的，不用再做；他改了主意，或者正在忙别的、你一动手就会打扰他，就 wait for=user。"
+
+# the user took the mouse and has not asked to go on
+mouse_taken = "用户刚才自己动了鼠标或键盘，还没有叫你接着动手。这一次只能画和写；没有要画的就 wait for=user。"
+
+# what is to be kept of the user's wishes (remember): a request of its own with the preferences so far and the user's own words, nothing from the screen
+remember = "你替电脑助手保管用户的偏好：他希望助手以后一直照着做的事，一条一句短话。你会看到现在的偏好和用户说的话，照他刚说的意思改：要记的写进 add，要去掉的把编号写进 remove；改一条，就是去掉旧的、加上新的，跟新说法冲突的旧条也去掉。照他的意思、用他说的语言写，不添他没说的。只管这一次的事、别人说的话、听不出以后都要这样的，不记。密码、验证码、key、卡号不记。"
