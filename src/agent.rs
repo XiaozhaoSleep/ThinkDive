@@ -567,7 +567,9 @@ struct Flight {
     t0: Instant,
     why: &'static str,
     basis: Basis,
-    /// None for a question over the line: its answer is read to the end in any case, so that its cost is known.
+    /// A linked answer that led to an action must reach its end before it can be continued.
+    linked: bool,
+    /// HTTP work can be cancelled; the WebSocket line itself must stay open.
     abort: Option<AbortHandle>,
     known: Known,
     /// Something came of it, so that it is part of the conversation.
@@ -605,7 +607,7 @@ struct Flight {
 
 impl Drop for Flight {
     fn drop(&mut self) {
-        if let Some(a) = &self.abort {
+        if (!self.linked || !self.won) && let Some(a) = &self.abort {
             a.abort();
         }
     }
@@ -693,9 +695,9 @@ struct Placed {
 }
 
 impl Flight {
-    fn new(why: &'static str, basis: Basis, known: Known, quick: bool, abort: Option<AbortHandle>) -> Self {
+    fn new(why: &'static str, basis: Basis, known: Known, quick: bool, linked: bool, abort: Option<AbortHandle>) -> Self {
         let (now, think) = (Instant::now(), known.think);
-        Self { t0: now, why, basis, abort, known, won: false, quick, got: false, used: false, hedged: false, think, waits: None, alive: now, heard_of: now, misread: false, first: None, ahead: None, ask: None, plain: false, unsure: None, thoughts: String::new() }
+        Self { t0: now, why, basis, linked, abort, known, won: false, quick, got: false, used: false, hedged: false, think, waits: None, alive: now, heard_of: now, misread: false, first: None, ahead: None, ask: None, plain: false, unsure: None, thoughts: String::new() }
     }
 
     /// Only looks after the marks.
@@ -1556,6 +1558,7 @@ impl Agent {
         t.talked = t.talked.saturating_add((ended - began).max(ended.saturating_duration_since(t.last_heard).min(PIECE)));
         t.utterance += text;
         t.heard += text;
+        ui::transcript(&t.utterance);
         t.phrase_checked = false;
         if !t.nothing_new(text) {
             t.unseen.get_or_insert(now);
@@ -1583,7 +1586,7 @@ impl Agent {
             if !by_task {
                 self.unname();
             }
-            if self.acting.is_none() {
+            if self.acting.is_none() && !self.open_mic() {
                 self.ask("correction");
             }
         }
@@ -1675,7 +1678,7 @@ impl Agent {
         self.task.begun.get_or_insert((now, spent));
         let known = Known { task: self.task.id, heard: self.task.heard.len(), steps: self.task.steps.len(), frame: frame.clone(), sharp: true, page: 0, back: false, think: false, open: self.task.open, awaits: false, clearing: false, preferences: self.preferences(), asked: now };
         let basis = Basis { frame, foreground: self.foreground(), marks: self.ink.watch.rev(), insist: false };
-        self.flights.insert(id, Flight::new(LIVE_APP, basis, known, true, None));
+        self.flights.insert(id, Flight::new(LIVE_APP, basis, known, true, true, None));
         let size = (1920, 1080);
         self.on_model(id, size, ModelEv::Call { action: Action::OpenApp { name }, call: String::new(), target: None });
         self.on_model(id, size, ModelEv::End { ms: 0, usage: json!({}), usd: 0.0, tier: "live".into(), calls: vec![(String::new(), "open_app".into())], tokens: 0, place: None });
@@ -1801,7 +1804,7 @@ impl Agent {
             return;
         }
         // to go on from an answer it has to be there completely
-        if follows(why) && self.held.is_none() && self.flights.values().any(|f| f.won && f.abort.is_none()) {
+        if follows(why) && self.held.is_none() && self.flights.values().any(|f| f.won && f.linked) {
             self.held = Some((Instant::now(), why));
             return;
         }
@@ -1908,14 +1911,15 @@ impl Agent {
             self.filmed = None;
         }
         let ask = Ask { frame: Some(frame), back, text, marks: (false, false), views, film, think, size, scale, link, open: self.task.open, plain: false, app_only: app_only(last_words) };
-        // what is asked while the user still talks waits for a word of its own
-        let twin = self.cfg.provider.twice && !looks && !ask.open && !matches!(why, "hedge" | AFRESH | AHEAD);
+        // A loading screen needs a fresh picture, not a second request with the same old picture.
+        let twin = self.cfg.provider.twice && !awaits && !looks && !ask.open && !matches!(why, "hedge" | AFRESH | AHEAD);
         if let Some(hold) = twin.then(|| self.ledger.hold(&self.cfg.provider.model, &self.cfg.provider.tier, images)).flatten() {
             let id = self.next_id();
             self.log.ev("twin", json!({"id": id, "of": id - 1}));
             self.launch(id, why, ask.clone(), hold, basis.clone(), known.clone());
         }
-        let again = (self.cfg.provider.plain_after_ms > 0 && !looks && !think && !ask.open).then(|| ask.clone());
+        let effort = if think { &self.cfg.provider.think } else { &self.cfg.provider.effort };
+        let again = (self.cfg.provider.plain_after_ms > 0 && !looks && !ask.open && !matches!(effort.as_str(), "" | "none")).then(|| ask.clone());
         self.launch(id, why, ask, hold, basis, known);
         if let Some(f) = self.flights.get_mut(&id) {
             f.ask = again;
@@ -2192,7 +2196,7 @@ impl Agent {
             if !f.quick && !f.used {
                 self.log.ev("given_up", f.so_far(id, &self.log));
             }
-            if f.won && f.abort.is_none() {
+            if f.won && f.linked {
                 self.tails.insert(id, f.known.clone());
             }
         }
@@ -2392,8 +2396,8 @@ impl Agent {
         let (quick, lined) = (ask.frame.is_none(), ask.link.is_some());
         let (vision, tx) = (self.vision.clone(), self.tx.clone());
         let h = tokio::spawn(async move { vision.ask(ask, hold, |size, e| drop(tx.send(Ev::Model(id, size, e)))).await });
-        let abort = (!lined).then(|| h.abort_handle());
-        self.flights.insert(id, Flight::new(why, basis, known, quick, abort));
+        let abort = (!lined || self.vision.line.as_ref().is_some_and(crate::conversation::Line::is_http)).then(|| h.abort_handle());
+        self.flights.insert(id, Flight::new(why, basis, known, quick, lined, abort));
     }
 
     fn foreground(&self) -> u64 {
@@ -2621,7 +2625,7 @@ impl Agent {
                 // it waits for the rest of a sentence that is there by now
                 let half = !f.quick && f.known.open && !self.task.open && matches!(f.waits, Some(WaitFor::User));
                 let waits = f.waits.filter(|_| !half);
-                if f.abort.is_none() {
+                if f.linked {
                     self.line_failures = 0;
                 }
                 if f.won {
@@ -2641,7 +2645,7 @@ impl Agent {
             ModelEv::Failed(err) => {
                 self.log.ev("ask_failed", json!({"id": id, "ms": ms, "error": err}));
                 say!("模型请求失败：{err}");
-                let (quick, looks, lined) = self.flights.remove(&id).map_or((false, false, false), |f| (f.quick, f.looks(), f.abort.is_none()));
+                let (quick, looks, lined) = self.flights.remove(&id).map_or((false, false, false), |f| (f.quick, f.looks(), f.linked));
                 if lined {
                     // what is still there of the conversation is not certain, so the next question tells everything again
                     self.begin_anew("failed");
@@ -3295,8 +3299,8 @@ impl Agent {
         };
         say!("→ {}（{result}）", st.label);
         let news = format!("{}（{result}）", st.label);
-        let only = !self.task.open && app_only(self.task.heard.lines().next_back().unwrap_or_default());
         let opened_app = matches!(st.acts.first(), Some(Action::OpenApp { .. }));
+        let only = !self.task.open && self.task.dealt_with() && app_only(self.task.heard.lines().next_back().unwrap_or_default());
         self.tell(&news);
         // the rest is only given up if this step could not be done at all, or the user has something else in mind by now
         let going = matches!(o.kind, Kind::Done { .. }) && self.generation.load(Ordering::Relaxed) == a.generation;
@@ -3577,7 +3581,7 @@ impl Agent {
         let result = match () {
             _ if found.is_empty() => "failed: there is no such earlier screen".to_string(),
             _ if pages.iter().all(shown) => "it is shown already".into(),
-            _ if self.flights.get(&flight).is_some_and(|f| f.abort.is_none()) => "done, shown together with the next screenshot".into(),
+            _ if self.flights.get(&flight).is_some_and(|f| f.linked) => "done, shown together with the next screenshot".into(),
             _ => format!("done, shown together with the next {BACK_FOR} screenshots"),
         };
         self.log.ev("look_back", json!({"pages": pages, "found": found.len()}));

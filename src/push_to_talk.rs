@@ -323,8 +323,12 @@ impl Agent {
 
     /// The user is still talking, and this much of it is written down.
     pub(super) fn on_so_far(&mut self, id: u64, words: String) {
+        let latest = self.talks.iter().rfind(|t| !t.typed).is_some_and(|t| t.id == id);
         let Some(t) = self.talks.iter_mut().find(|t| t.id == id && t.words.is_none()) else { return };
         t.stop = rest(&words, &t.passed).is_some_and(phrases::ends_in_stop).then(Instant::now);
+        if latest {
+            ui::transcript(&words);
+        }
         t.so_far = words;
         self.last_voice = Instant::now();
         self.follow();
@@ -477,6 +481,9 @@ impl Agent {
             match t.words {
                 Some(Ok(words)) => {
                     say!("{}：{words}", if t.typed { "输入" } else { "语音" });
+                    if !t.typed && self.talks.iter().all(|next| next.typed || next.so_far.is_empty()) {
+                        ui::transcript(&words);
+                    }
                     self.on_said(&words, t.since, &t.passed);
                 }
                 Some(Err(why)) => {
@@ -512,7 +519,7 @@ impl Agent {
 
     /// What the user has said may change everything: the step being done is finished, but nothing else that was decided without these words
     /// is begun. Drawing and writing on the screen goes on, for it is in nobody's way.
-    fn stand_still(&mut self) {
+    pub(super) fn stand_still(&mut self) {
         if let Some(a) = &mut self.acting {
             a.closed = true;
         }

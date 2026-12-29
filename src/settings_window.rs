@@ -33,9 +33,9 @@ use windows62::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, Co
 use windows62::core::{Interface, PCWSTR as OldPcwstr, PWSTR as OldPwstr};
 
 /// Inside, in pixels at 100 % scaling and with text of the usual size.
-const SIZE: (f32, f32) = (440.0, 672.0);
+const SIZE: (f32, f32) = (1000.0, 720.0);
 /// Where the ball is on the last page of the first steps: its middle, and how wide its picture is. The same numbers stand in the page.
-const BALL: ((f32, f32), f32) = ((220.0, 226.0), 264.0);
+const BALL: ((f32, f32), f32) = ((500.0, 226.0), 264.0);
 /// Colors as Windows wants them: blue, green, red.
 const PAGE: u32 = 0xFDFCFC;
 const TITLE: u32 = 0x716764;
@@ -100,6 +100,8 @@ pub fn complain(what: &str) {
 pub fn show(what: &str) {
     let url = match what {
         "privacy" => t(concat!("https://github.com/XiaozhaoSleep/ThinkDive", "/blob/main/README.zh-CN.md#%E9%9A%90%E7%A7%81"), concat!("https://github.com/XiaozhaoSleep/ThinkDive", "/blob/main/README.md#privacy")),
+        "key-qwen" => "https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key",
+        "pay-qwen" => "https://usercenter2.aliyun.com/finance/fund-management/recharge",
         "key-deepseek" => "https://platform.deepseek.com/api_keys",
         "key-api" => "https://platform.openai.com/api-keys",
         "pay-deepseek" => "https://platform.deepseek.com/top_up",
@@ -369,8 +371,8 @@ impl Window {
             let _ = GetClientRect(self.hwnd, &mut r);
             let _ = ClientToScreen(self.hwnd, &mut corner);
         }
-        let k = r.right as f32 / SIZE.0;
-        self.app.guided(Some(((corner.x as f32 + BALL.0.0 * k, corner.y as f32 + BALL.0.1 * k), BALL.1 * k)));
+        let k = r.bottom as f32 / SIZE.1;
+        self.app.guided(Some(((corner.x as f32 + r.right as f32 * 0.5, corner.y as f32 + BALL.0.1 * k), BALL.1 * k)));
     }
 
     /// Do something that takes a while; what comes of it goes to the page.
@@ -411,6 +413,32 @@ impl Window {
                     Err(e) => complain(&format!("{e:#}")),
                 }
                 self.state();
+            }
+            "models" => {
+                let profile = crate::compatible::Profile::new(s("id"), s("url"));
+                let (seq, key, app) = (m["seq"].clone(), s("key").to_owned(), self.app.clone());
+                self.later(async move {
+                    let models = match profile {
+                        Ok(p) => app.accounts().discover(&p, &key).await,
+                        Err(e) => Err(e),
+                    };
+                    match models {
+                        Ok(ids) => json!({"say":"models", "seq":seq, "ids":ids}),
+                        Err(e) => json!({"say":"models", "seq":seq, "error":e.to_string()}),
+                    }
+                });
+            }
+            "enable" => {
+                let all = self.app.accounts();
+                let first = !all.ready();
+                let result = crate::compatible::Profile::new(s("id"), s("url"))
+                    .and_then(|p| all.enable(p, s("model"), s("key"), m["chat"] == true));
+                let mics = self.mics.clone().unwrap_or_default();
+                let reply = match result {
+                    Ok(()) => connected(&self.app, &mics, s("id"), first),
+                    Err(e) => json!({"say":"failed", "why":e.to_string()}),
+                };
+                self.say(&reply);
             }
             "connect" => {
                 let (Some(who), app, key, to) = (who, self.app.clone(), s("key").to_string(), s("as").to_string()) else { return };
@@ -640,7 +668,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
     LRESULT(0)
 }
 
-const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0);
+const STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0 | WS_THICKFRAME.0);
 
 /// Where the window goes, in the middle of this display, and how much larger than at 100 % its page can be. `k`: scaling of the display.
 /// `page`: how much larger the page wants to be, for whoever has set larger text in Windows gets a larger page.
@@ -874,12 +902,12 @@ mod tests {
         let on = RECT { left: 100, top: 0, right: 2660, bottom: 1392 };
         let (usual, _) = place(on, 1.0, 1.0).unwrap();
         let (large, page) = place(on, 1.0, 1.1).unwrap();
-        assert_eq!((size(large).0 - size(usual).0, size(large).1 - size(usual).1, page), (44, 67, 1.1), "only the page grows, not the rim");
+        assert_eq!((size(large).0 - size(usual).0, size(large).1 - size(usual).1, page), (100, 72, 1.1), "only the page grows, not the rim");
         assert!((usual.left + usual.right - 2760).abs() <= 1);
         // a small display, and text more than twice as large
         let on = RECT { left: 0, top: 0, right: 1366, bottom: 728 };
         let (r, page) = place(on, 1.0, 2.25).unwrap();
-        assert!(r.top >= 0 && r.bottom <= 728 && page > 0.95 && page < 1.1, "{r:?} {page}");
+        assert!(r.top >= 0 && r.bottom <= 728 && page > 0.90 && page < 1.1, "{r:?} {page}");
     }
 
     #[test]

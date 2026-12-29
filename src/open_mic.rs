@@ -188,6 +188,9 @@ impl Agent {
         self.coming = more;
         self.task.open = more && !self.task.heard.is_empty();
         if !more {
+            if self.open_mic() && self.takes_follow_up() {
+                self.open_follow_up();
+            }
             return;
         }
         let now = Instant::now();
@@ -218,14 +221,34 @@ impl Agent {
         self.log_line(text, began, ended);
         let since_audio = self.log.since_audio().unwrap_or_default().saturating_sub(ended.elapsed());
         self.monitor.heard(&format!("{}{text}", between.trim_matches('\n')), Instant::now());
-        self.take_down(&format!("{between}{text}"), began, ended, since_audio.as_millis() as u64);
+        if self.confirm.is_none() && phrases::ends_in_stop(text) {
+            ui::transcript(text);
+            say!("■ 已停止");
+            return self.stop_task(SAID_STOP);
+        }
+        let follow = self.takes_follow_up();
         self.task.open = more;
-        // it is in the hands of whoever is at work, who sees it at the next look: the pause is long enough by the time the words are here
-        if self.open() && self.confirm.is_none() && self.paused.is_none() {
-            self.monitor.for_us = Some(true);
-            return;
+        self.take_down(&format!("{between}{text}"), began, ended, since_audio.as_millis() as u64);
+        if follow {
+            return self.open_follow_up();
         }
         self.judge(false);
+    }
+
+    fn takes_follow_up(&self) -> bool {
+        self.confirm.is_none() && self.paused.is_none() && (self.open() || self.by_task()
+            && self.task.engaged && self.task.finished.is_none() && !self.stopped
+            && self.flights.values().any(|f| !f.quick && !f.looks() && f.ahead.is_none()))
+    }
+
+    fn open_follow_up(&mut self) {
+        self.monitor.for_us = Some(true);
+        if self.coming || self.task.unseen.is_none() || self.task.dealt_with() {
+            return;
+        }
+        // Finish at most the step already running. The next request uses the new words and the current screen.
+        self.stand_still();
+        self.ask("speech");
     }
 
     fn log_line(&mut self, text: &str, began: Instant, ended: Instant) {

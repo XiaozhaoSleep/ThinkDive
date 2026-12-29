@@ -146,6 +146,48 @@ button.row:active kbd,.keys.new kbd{transform:translateY(2px);box-shadow:0 0 0 1
 @keyframes gone{to{opacity:0;transform:translateX(24px)}}
 @media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
 @media (forced-colors:active){.thumb{border:2px solid Highlight}.go,.field,.tile{border:1px solid ButtonText}.tile[aria-pressed=true]{border-color:Highlight}}
+/* Desktop settings workspace */
+:root{--bg:#f5f7fb;--ink:#172641;--sub:#596a81;--line:#dfe6ef;--btn:#2458ce;--accent:#2056cf;--soft:#eef3fb;--bad:#b32631}
+button:not(:disabled),select{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #3679ec;outline-offset:2px}
+body{background:radial-gradient(ellipse at 84% -30%,#e1ecff,transparent 60%),var(--bg)}
+main{margin:auto;max-width:530px;padding-bottom:38px}
+main.workspace{display:grid;grid-template-columns:208px minmax(0,1fr);padding:0;max-width:1320px}
+.rail{display:flex;flex-direction:column;background:#ebf0f8;border-right:1px solid #dce3ee;padding:32px 16px 25px;gap:5px}
+.brand{display:flex;align-items:center;gap:10px;font:650 22px 'Segoe UI Variable Display','Segoe UI';letter-spacing:-.7px;margin:0 10px 36px}
+.brand i{width:36px;height:36px;background:center/contain no-repeat url({{ball}});filter:drop-shadow(0 3px 4px #35538e26)}
+.rail button{border-radius:10px;padding:12px 14px;display:flex;align-items:center;gap:13px;color:#475b76;font-size:14px;font-weight:500}
+.rail button:hover{background:#f7faff}.rail button[aria-current=page]{color:#174dbf;background:#fff;box-shadow:0 2px 6px #2145750c,0 0 0 1px #dce6f6;font-weight:600}
+.rail svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linejoin:round;stroke-linecap:round}
+.rail small{font-size:12px;color:var(--sub);margin:0 12px 10px}.rail .current{margin:auto 7px 0;padding:17px 5px 0;border-top:1px solid #d4deec;font-size:13px;overflow-wrap:anywhere}
+.current small{margin:0;display:block}.current b{display:block;margin:4px 0}.current span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--sub);font-size:12px}
+.desk{display:flex;flex-direction:column;padding:32px 38px 28px;min-width:0;min-height:0;overflow:auto;scrollbar-width:thin;gap:16px}
+.desk>header{display:flex;align-items:center;justify-content:space-between;min-height:34px}
+.desk h1{font-size:25px;font-weight:650;letter-spacing:-.45px}.desk h2{margin:0;font-size:17px;font-weight:600}.desk p{margin:0;font-size:13px;line-height:1.65;color:var(--sub)}
+.panel,.desk>.rows,.desk>.lines{background:#fff;border:1px solid var(--line);box-shadow:0 3px 12px #253d6606;border-radius:16px;padding:20px 24px;min-width:0}
+.desk>.rows{padding:4px 22px;margin-top:0!important}.desk .row{font-size:14px;min-height:57px;padding:8px 0}.desk .row:last-child{border-bottom:0}.desk .note{max-width:330px}
+.desk .foot,.desk .low{margin:0;min-height:44px}.desk .go{width:auto;min-width:145px;min-height:40px;padding:0 22px;font-size:14px;border-radius:10px;align-self:flex-end;font-weight:600}.go:hover{background:#1948ac}
+.desk .txt{color:var(--accent);font-size:13px}.desk .seg{height:40px;border-radius:10px}.desk .thumb{height:34px;border-radius:8px}.desk .seg button{font-size:14px}
+.channels{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.channel{position:relative;border:1px solid #dce4ef;background:white;padding:14px 15px 11px;border-radius:14px;display:grid;gap:5px;transition:border .16s,background .16s;min-width:0}
+.channel:hover{border-color:#9fbaf5}.channel[aria-pressed=true]{border-color:#4879ea;background:#eff5ff;box-shadow:inset 0 0 0 .5px #4879ea}
+.channel b{font-size:15px;line-height:1.3;white-space:nowrap}.channel small{font-size:12px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mark{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;font:700 16px 'Segoe UI';margin-bottom:4px;color:white;background:#1c283c}
+.deepseek .mark{background:#346af3}.gateway .mark{background:#087b75}.qwen .mark{background:#6b4bda}.mark svg{width:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.activeTag{position:absolute;right:12px;top:14px;color:#067263;font-size:11px;font-weight:600;display:flex;gap:5px;align-items:center}.activeTag:before{content:'';height:6px;width:6px;border-radius:50%;background:#09957b}
+.panel{display:flex;flex-direction:column;gap:15px}.bar,.pair,.actions{display:flex;align-items:center;gap:10px}.bar{justify-content:space-between}.actions{justify-content:flex-end;margin-top:auto;min-height:42px}.actions p{flex:1}.panel .row{font-size:15px}.panel .rows{border-top:0}
+.chip,.outline{font-size:13px;font-weight:550;color:#405671;padding:6px 14px;border:1px solid #d6dfed;background:#fff;border-radius:20px;white-space:nowrap}
+.chip:hover,.outline:hover{background:#f3f6fb}.chip[aria-pressed=true]{color:#1b53ce;border-color:#bed1ff;background:#edf3ff}.outline{border-radius:9px;height:40px;text-align:center;color:#1d53c2;min-width:88px}.outline:disabled{opacity:.58;cursor:wait}
+.control{display:grid;gap:6px;flex:1;min-width:0;font-size:13px;font-weight:550}.control>span{display:flex;align-items:center;justify-content:space-between;gap:10px}.control input,.control select,.desk select{font:400 14px 'Segoe UI','Microsoft YaHei UI',sans-serif;min-width:0;color:var(--ink);border:1px solid #d6dfeb;border-radius:9px;background:#fbfcff;height:40px;width:100%;padding:0 12px;user-select:text}
+.control input:focus,.control select:focus{background:#fff;border-color:#5788ed;outline:none;box-shadow:0 0 0 3px #3974ff20}.control input::placeholder{color:#77869c}
+.pair{align-items:end}.pair input,.pair select{flex:1}.pair .wire{flex:0 0 36%}.panel .links{display:flex;gap:17px}.hint{font-size:12px;color:var(--sub);min-height:20px}.hint[data-kind=ok]{color:#007564}.hint[data-kind=error],.desk .bad{color:var(--bad)}.hint[data-kind=busy]{color:var(--accent)}
+.desk .lines{margin:0;min-height:200px}.desk .field{margin-top:10px;background:white;border:1px solid #d9e2ed}.desk .end{margin-top:auto}.desk .mid{flex:1}.desk .txt.sure{color:var(--bad)}
+main:not(.workspace){background:#ffffffbf;box-shadow:0 0 60px #32629a0a}#ball{z-index:1}.desk,.rail{animation:none!important}
+@media(max-width:900px){main.workspace{grid-template-columns:170px minmax(0,1fr)}.desk{padding:22px}.channels{gap:7px}.channel{padding:10px}.brand{margin-left:0}.activeTag{font-size:0}.rail{padding:22px 10px}}
+@media(max-width:710px){main.workspace{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}.rail{flex-direction:row;padding:8px}.rail small,.rail .current,.brand{display:none}.rail button{padding:7px}.channels{grid-template-columns:repeat(2,1fr)}.desk{padding:15px}.pair{flex-wrap:wrap}.pair .wire{flex-basis:100%}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.desk .panel .rows{border:none}.desk .panel .row{min-height:52px}.desk .panel .low{min-height:34px}.desk .go{background:var(--btn)}.desk .go:disabled{color:#546882;background:#e8eef8}.desk .go:hover:not(:disabled){background:#1649b9}.desk .txt{min-height:26px}.desk .said{height:auto}.desk .pop{position:fixed;left:26%;right:5%}.desk .actions p{max-width:70%}.panel .bar{min-height:34px}.desk .actions{border-top:1px solid #edf1f6;padding-top:15px}.desk .panel h2{font-size:17px}.desk .panel p{font-size:12px}.desk .foot{margin-top:0}.desk .panel .seg{flex:none}.desk #notice{overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -269,12 +311,122 @@ const space = (h) => el("div", { style: `height:${h}px;flex:none` });
 // --- the pages ---
 
 const gpt = () => state.use === "gpt";
-const any = () => state.acc.deepseek || state.acc.plan || state.acc.api;
+const any = () => cloud(state.use) || state.acc.deepseek || state.acc.plan || state.acc.api;
 const ask = (who, from) => move({ page: who === "plan" ? "login" : "key", who, from });
 const langs = () => ({ id: "lang", name: "language", value: state.lang, options: [["zh", "中文"], ["en", "English"]] });
 
 // Where the ball is on each page: how large, how far down its middle. 0: not there.
 const BALL = { hello: [264, 226], first: [128, 112], mic: [172, 142], talk: [104, 100], ready: [264, 226], home: [108, 78] };
+
+const tr=(zh,en)=>state.lang==="zh"?zh:en;
+const cloud=id=>id==="gateway"||id==="qwen";
+const namesOf=()=>({gpt:tr("GPT 订阅","GPT plan"),deepseek:"DeepSeek",gateway:tr("网关代理","Gateway"),qwen:tr("千问","Qwen")});
+const active=()=>state.use==="gpt"?state.acc[state.gpt]:state.use==="deepseek"?state.acc.deepseek:cloud(state.use);
+const heading=(title,extra)=>el("header",{},el("h1",{},title),extra);
+const panel=(...items)=>el("section",{class:"panel"},...items);
+function symbol(path) {
+  const svg=el("span",{html:"<svg></svg>"}).firstChild;
+  const line=document.createElementNS(svg.namespaceURI,"path");
+  svg.setAttribute("viewBox","0 0 24 24"); svg.setAttribute("aria-hidden","true");
+  line.setAttribute("d",path); svg.append(line); return svg;
+}
+function rail() {
+  const sections=[
+    ["home",tr("模型与连接","Models"),"M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z"],
+    ["sound",tr("语音与输入","Voice & input"),"M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3 M9 22h6"],
+    ["prefs",w("prefs"),"M5 3h14v18l-7-4-7 4z M9 8h6 M9 12h4"],
+    ["general",tr("通用设置","General"),"M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7z M13 14h4v6h-4z"],
+  ];
+  const current=["prefs","sound","general"].includes(view.page)?view.page:"home";
+  return el("nav",{class:"rail","aria-label":tr("设置","Settings")},el("div",{class:"brand"},el("i"),document.title),el("small",{},tr("应用设置","SETTINGS")),
+    sections.filter(([id])=>id!=="prefs"||state.prefs).map(([page,title,path])=>el("button",{"aria-current":current===page?"page":null,onclick:()=>move({page,look:state.use})},symbol(path),title)),
+    el("div",{class:"current"},el("small",{},tr("当前使用","Active provider")),el("b",{},active()?namesOf()[state.use]:tr("未配置","Not set")),el("span",{},state.profiles[state.profile]?.model || (active()?name(state.use==="gpt"?state.gpt:"deepseek"):""))));
+}
+let draft=null,sequence=0;
+function selectSource(look,id,scan=true) {
+  if(!cloud(look)) return move({page:"home",look});
+  id ||= look==="qwen"?"qwen":state.profile==="cc_switch"?"cc_switch":"magpie";
+  const saved=state.profiles[id];
+  draft={id,url:saved.url,key:"",chat:saved.chat,model:saved.model||(id==="qwen"?"qwen3-vl-plus":""),ids:[],info:"",kind:"",seq:++sequence};
+  move({page:"home",look});
+  if(scan && look==="gateway") discover();
+}
+function connection() {
+  return {id:draft.id,url:draft.url.trim(),key:draft.key.trim(),model:draft.model.trim(),chat:draft.chat};
+}
+function notice(kind,message) {
+  draft.kind=kind; draft.info=message;
+  const line=document.getElementById("notice");
+  if(!line) return;
+  line.dataset.kind=kind; line.textContent=message;
+  const button=document.getElementById("discover");
+  button.disabled=kind==="busy";
+  button.textContent=button.disabled?tr("识别中…","Finding…"):tr("识别模型","Detect");
+}
+function discover() {
+  notice("busy",tr("正在读取模型列表…","Reading available models…"));
+  draft.seq=++sequence;
+  tell("models",{...connection(),seq:draft.seq});
+}
+function channelButtons() {
+  const titles=namesOf(), marks={gpt:"M12 3 20 8v8l-8 5-8-5V8z M8 10l4-2 4 2v4l-4 2-4-2z M4 8l4 2m8 4 4 2m-8 0v5",deepseek:"M3 11c4 1 7-5 12-2l3 2 3-4v5l-3 1C17 20 6 21 3 11z M12 12h.6",gateway:"M4 6h16v5H4z M4 14h16v5H4z M7 8.5h1m-1 8h1",qwen:"M12 2l5 7 5 1-4 5 1 6-7-3-7 3 1-6-4-5 5-1z M12 9l3 5H9z"};
+  const sub={gpt:"ChatGPT / API",deepseek:"API Key",gateway:"Magpie · CC Switch",qwen:tr("阿里云百炼","Alibaba Cloud")};
+  return el("div",{class:"channels",role:"group","aria-label":w("model")},Object.keys(titles).map(id=>
+    el("button",{class:"channel "+id,"aria-pressed":String(id===view.look),onclick:()=>selectSource(id)},
+      el("span",{class:"mark"},symbol(marks[id])),el("b",{},titles[id]),el("small",{},sub[id]),id===state.use && active() && el("span",{class:"activeTag"},tr("使用中","Active")))));
+}
+function profilePanel() {
+  const d=draft, q=d.id==="qwen", saved=state.profiles[d.id];
+  const link=(label,what)=>text(label,()=>tell("open",{what}));
+  const field=(id,label,control,more,cls="")=>el("div",{class:"control "+cls},el("span",{},el("label",{for:id},label),more),control);
+  const input=(id,type,value,placeholder,change)=>el("input",{id,type,value,placeholder,autocomplete:"off",spellcheck:"false",oninput:e=>change(e.target.value)});
+  const reset=()=>{
+    d.seq=++sequence; d.ids=[];
+    populate(document.getElementById("models"),d);
+    notice("",tr("连接信息已更改，请重新识别。","Connection changed. Detect again."));
+  };
+  const placeholder=()=>saved.saved && d.url.trim()===saved.url ? tr("已保存，留空保持不变","Saved · leave blank to keep") : q?"sk-…":tr("本地免鉴权可留空","Optional for local proxies");
+  const key=input("secret","password",d.key,placeholder(),v=>{d.key=v;reset()});
+  const url=input("endpoint","url",d.url,saved.default,v=>{
+    model.value=d.model=""; d.url=v; key.value=d.key=""; key.placeholder=placeholder(); reset();
+  });
+  const wire=el("select",{id:"wire",onchange:e=>d.chat=e.target.value==="chat"},["chat","responses"].map(id=>el("option",{value:id,selected:(id==="chat")===d.chat},id==="chat"?"Chat Completions":"Responses")));
+  const model=input("modelId","text",d.model,tr("选择或输入模型 ID","Select or enter model ID"),v=>{d.model=v;models.value=v});
+  const models=el("select",{id:"models",onchange:e=>{model.value=d.model=e.target.value;if(!d.model) model.focus()}});
+  const detect=el("button",{id:"discover",class:"outline",disabled:d.kind==="busy",onclick:discover},d.kind==="busy"?tr("识别中…","Finding…"):tr("识别模型","Detect"));
+  const save=()=>{
+    if (!d.model.trim()) { model.focus();return notice("error",tr("请先选择或输入模型 ID","Choose a model first")); }
+    if (q && !saved.saved && !d.key.trim()) {key.focus();return notice("error",tr("请填写百炼 API Key","Enter a DashScope API key"));}
+    d.seq=++sequence;
+    tell("enable",connection());
+  };
+  populate(models,d);
+  return panel(
+    el("div",{class:"bar"},el("h2",{},q?tr("千问直连","Qwen API"):tr("网关配置","Gateway settings")),q?el("div",{class:"links"},link(tr("获取 API Key ↗","Get API key ↗"),"key-qwen"),link(tr("账户充值 ↗","Recharge ↗"),"pay-qwen")):
+      el("div",{class:"pair"},["magpie","cc_switch"].map(id=>el("button",{class:"chip","aria-pressed":String(d.id===id),onclick:()=>selectSource("gateway",id)},id==="magpie"?"Magpie":"CC Switch")))),
+    !q && field("endpoint",tr("代理地址","Base URL"),url,text(tr("恢复默认","Default"),()=>{d.url=saved.default;d.key="";d.ids=[];draw();discover()})),
+    el("div",{class:"pair"},field("secret",q?tr("百炼 API Key · 北京地域","DashScope API Key · Beijing"):"API Key",key),!q && field("wire",tr("接口协议","Protocol"),wire,null,"wire")),
+    el("div",{class:"pair"},field("models",tr("可选模型","Available models"),models),field("modelId",tr("模型 ID","Model ID"),model),detect),
+    el("div",{id:"notice",class:"hint","data-kind":d.kind,role:"status","aria-live":"polite"},d.info),
+    el("div",{class:"actions"},el("p",{},tr("桌面操作需要支持看图和工具调用的模型。语音转写需单独配置。","Choose a vision model with tools. Speech uses a separate key.")),go(tr("保存并使用","Save & use"),save,{id:"apply"})));
+}
+function populate(list,d) {
+  list.replaceChildren(new Option(tr("手动输入","Manual ID"),""),...d.ids.map(id=>new Option(id,id)));
+  list.value=d.ids.includes(d.model)?d.model:"";
+}
+function modelsPage() {
+  const id=view.look, own=id==="gpt", there=own?state.acc.api||state.acc.plan:state.acc.deepseek;
+  if (cloud(id)) return [channelButtons(),profilePanel()];
+  const rows=PAGES.account();
+  const apply=()=>{
+    if(!there) return ask(own?"plan":"deepseek","home");
+    const who=state.acc[state.gpt]?state.gpt:state.acc.plan?"plan":"api";
+    if(own && who!==state.gpt) tell("set",{id:"gpt",value:who});
+    else tell("set",{id:"use",value:id});
+  };
+  return [channelButtons(),panel(el("h2",{},own?tr("GPT 账号","GPT account"):"DeepSeek"),rows[1],rows[2],state.rows.filter(r=>r.id==="speed"&&own).map(choice),
+    el("div",{class:"actions"},el("p",{},own?tr("登录 ChatGPT 订阅，或连接 OpenAI API。","Sign in to ChatGPT or connect an API key."):tr("使用 DeepSeek 平台密钥，按 API 用量计费。","Use a DeepSeek API key. Usage is billed separately.")),go(!there?w("connect"):state.use===id?tr("使用中","Active"):tr("使用此渠道","Use provider"),apply,{disabled:!!there&&state.use===id})))];
+}
 
 const PAGES = {
   hello: () => [
@@ -313,16 +465,11 @@ const PAGES = {
     el("div", { class: "end" }, next(w("start")), dots(3)),
   ],
 
-  home: () => [
-    space(90),
-    el("div", { class: "said", role: "status" }, view.said && el("span", {}, view.said)),
-    el("div", { class: "rows close", style: "margin-top:4px" },
-      state.rows.filter((r) => r.id !== "pointer").map(choice), choice(ways()), hotkey(), micRow(), state.rows.filter((r) => r.id === "pointer").map(choice),
-      state.prefs && el("button", { class: "row", id: "prefs", onclick: () => move({ page: "prefs" }) }, el("span", {}, w("prefs")), el("span", { class: "note" }, state.prefs.lines.length || ""), icon("more")),
-      el("button", { class: "row", id: "account", onclick: () => move({ page: "account", look: state.use }) }, el("span", {}, w("account")), el("span", { class: "note" }, gpt() ? (state.acc[state.gpt] ? name(state.gpt) : w("connect")) : state.acc.deepseek ? w("connected") : w("connect")), icon("more")),
-      el("div", { class: "row" }, el("span", { class: "fill", style: "flex:1" }, w("language")), seg(langs()))),
+  home: modelsPage,
+  sound: () => [heading(tr("语音与输入","Voice & input")),el("div",{class:"rows"},choice(ways()),hotkey(),micRow()),cloud(state.use)&&panel(el("h2",{},tr("语音转写","Speech recognition")),el("p",{},tr("千问与网关负责桌面任务。可使用独立的 DeepSeek 或 OpenAI 密钥进行转写，也可以直接打字。","Use a separate DeepSeek or OpenAI key for speech, or type instead.")),["deepseek","api"].map(id=>text(name(id),()=>ask(id,"sound")))),micList()],
+  general: () => [heading(tr("通用设置","General")),el("div",{class:"rows"},state.rows.filter(r=>r.id==="pointer").map(choice),choice(langs())),
     el("div", { class: "foot" }, sure("reset", "resetSure", "restore", () => { tell("reset"); say(w("restored")); }) || [text(w("reset"), () => move({ sure: "reset" }), { id: "reset" }), el("span", { style: "flex:1" }), text(w("agent"), () => { tell("agent"); say(w("copied")); }, { id: "agent" })]),
-    micList(),
+    el("div",{role:"status"},view.said),
   ],
 
   prefs: () => {
@@ -374,12 +521,12 @@ const PAGES = {
       el("h1", {}, mine ? "GPT" : "DeepSeek"),
       el("div", { class: "rows", style: "margin-top:20px" },
         mine
-          ? ["plan", "api"].map((x) => accountRow(x, state.gpt === x && state.acc[x], state.acc[x], () => (state.acc[x] ? state.gpt !== x && choose("gpt", x, "", x) : ask(x, "account"))))
-          : accountRow("deepseek", state.acc.deepseek, state.acc.deepseek, () => state.acc.deepseek || ask("deepseek", "account")),
-        plan && there && el("button", { class: "row", id: "voice", onclick: () => move({ page: "voice" }) }, el("span", {}, w("hears")), el("span", { class: "note" }, state.voice ? name(state.voice) : w("off")), icon("more")),
+          ? ["plan", "api"].map((x) => accountRow(x, state.gpt === x && state.acc[x], state.acc[x], () => (state.acc[x] ? state.gpt !== x && choose("gpt", x, "", x) : ask(x, view.page))))
+          : accountRow("deepseek", state.acc.deepseek, state.acc.deepseek, () => state.acc.deepseek || ask("deepseek", view.page)),
+        plan && there && el("button", { class: "row", id: "voice", onclick: () => move({ page: "voice", from:"account" }) }, el("span", {}, w("hears")), el("span", { class: "note" }, state.voice ? name(state.voice) : w("off")), icon("more")),
         !mine && there && balance && el("div", { class: "row" }, el("span", { class: "fill" }, w("balance")), el("span", { class: "note" }, balance))),
       there && el("div", { class: "low" },
-        plan ? text(w("usage"), () => tell("open", { what: "usage" })) : text(w("swap"), () => ask(who, "account")),
+        plan ? text(w("usage"), () => tell("open", { what: "usage" })) : text(w("swap"), () => ask(who, view.page)),
         text(w(plan ? "out" : "cut"), () => tell("cut", { who }), { id: "cut" })),
     ];
   },
@@ -390,7 +537,7 @@ const PAGES = {
     const send = () => {
       if (!ready()) return;
       view.key = field.value.trim();
-      tell("connect", { who: view.who, key: view.key, as: view.as || (view.from === "voice" ? "voice" : "") });
+      tell("connect", { who: view.who, key: view.key, as: view.as || (view.from === "sound" ? "speech" : view.from === "voice" ? "voice" : "") });
       move({ busy: true });
     };
     const button = go(w(view.busy ? "connecting" : "connect"), send, { id: "connect" });
@@ -432,8 +579,8 @@ const PAGES = {
   ],
 };
 
-const BACK = { first: () => "hello", mic: () => (any() ? "hello" : "first"), talk: () => "mic", ready: () => "talk", account: () => "home", prefs: () => "home", voice: () => (view.setup ? "" : "account"), key: () => view.from, login: () => view.from };
-const SKIP = { first: "mic", mic: "talk", talk: "ready" };
+const BACK = { home: () => view.setup ? "hello" : "", sound: () => "home", general: () => "home", first: () => "hello", mic: () => (any() ? "hello" : "first"), talk: () => "mic", ready: () => "talk", account: () => "home", prefs: () => "home", voice: () => (view.setup ? "" : "account"), key: () => view.from, login: () => view.from };
+const SKIP = { home: "mic", first: "mic", mic: "talk", talk: "ready" };
 
 // An account is there and everything about it has been asked.
 const leave = () => move({ page: view.setup ? "mic" : "home" });
@@ -453,7 +600,7 @@ function say(words) {
   b.classList.add("tap");
   view.said = words;
   clearTimeout(talking);
-  talking = setTimeout(() => { view.said = ""; if (view.page === "home") draw(); }, 1800);
+  talking = setTimeout(() => { view.said = ""; if (view.page === "home" && !draft) draw(); }, 1800);
 }
 
 function choose(id, value, words, mark) {
@@ -467,7 +614,7 @@ function choose(id, value, words, mark) {
   // so does whoever listens all the time
   if (id === "mode" && value === "open" && state.talk.needs) {
     state.talk.mode = "key";
-    return move({ page: "key", who: state.talk.needs, from: view.setup ? "talk" : "home", as: "open" });
+    return move({ page: "key", who: state.talk.needs, from: view.setup ? "talk" : "sound", as: "open" });
   }
   if (id === "lang") state.lang = value;
   if (id === "gpt" || id === "voice") state[id] = value;
@@ -487,6 +634,8 @@ function grab() {
 }
 
 function move(to) {
+  if(to.page==="first") to={...to,page:"home",look:"gpt"};
+  if ((to.page && to.page!=="home") || (to.look && !cloud(to.look))) draft=null;
   if (view.grab) tell("grab", { on: false });
   const from = view.page;
   if (to.page && to.page !== from) view = { ...view, busy: false, wrong: "", sure: "", said: "", key: "", as: "" };
@@ -496,7 +645,7 @@ function move(to) {
   const other = to.page && to.page !== from;
   if (other) document.getElementById("page").classList.toggle("back", BACK[from]?.() === to.page);
   view = { ...view, ...to };
-  if (other && view.page === "account" && view.look === "deepseek" && state.acc.deepseek) tell("balance");
+  if (["home","account"].includes(view.page) && (other || to.look) && view.look === "deepseek" && state.acc.deepseek) tell("balance");
   const hears = view.page === "mic" || view.pick;
   if (hears !== hearing) {
     // the microphone is open only while there is something to see of it
@@ -512,8 +661,17 @@ function draw(other) {
   const page = document.getElementById("page"), ball = document.getElementById("ball"), focus = document.activeElement?.id, before = Object.fromEntries([...document.querySelectorAll(".thumb")].map((t) => [t.id, t.style.transform])), at = document.querySelector(".many,.pop")?.scrollTop, was = !!document.getElementById("pop");
   document.documentElement.lang = state.lang === "zh" ? "zh-CN" : "en";
   const back = BACK[view.page]?.(), skip = view.setup && SKIP[view.page];
-  page.replaceChildren(el("header", {}, back ? el("button", { class: "ico", "aria-label": w("back"), id: "back", onclick: () => move({ page: back }) }, icon("back")) : el("span"), skip && text(w("skip"), () => move({ page: skip }), { id: "skip" })), ...PAGES[view.page]().flat().filter(Boolean));
-  const [size, y] = BALL[view.page] || [0, 40];
+  const desktop=["home","sound","general","prefs","account","voice","key","login","linked"].includes(view.page);
+  if (view.page==="home" && !view.look) view.look=active()?state.use:"gpt";
+  if (view.page==="home" && cloud(view.look) && (!draft || (draft.id==="qwen")!==(view.look==="qwen"))) return selectSource(view.look);
+  const body=PAGES[view.page]().flat().filter(Boolean);
+  const head=el("header", {}, back ? el("button", { class: "ico", "aria-label": w("back"), id: "back", onclick: () => move({ page: back }) }, icon("back")) : el("span"), skip && text(w("skip"), () => move({ page: skip }), { id: "skip" }));
+  page.classList.toggle("workspace",desktop);
+  if(desktop) {
+    const desk=el("section",{class:"desk"},view.page==="home"?heading(tr("模型与连接","Models & connections"),view.setup&&back?head:el("p",{role:"status"},view.said)):back&&view.page!=="prefs"?head:null,...body);
+    page.replaceChildren(rail(),desk);
+  } else page.replaceChildren(head,...body);
+  const [size, y] = desktop ? [0,40] : BALL[view.page] || [0, 40];
   ball.style.transform = `translateY(${y - 100}px) scale(${(size || 60) / 200})`;
   ball.style.opacity = size ? 1 : 0;
   if (other) {
@@ -558,27 +716,45 @@ function level(v) {
 // --- what the program says ---
 
 const SAYS = {
+  models(m) {
+    if(!draft || m.seq!==draft.seq || view.page!=="home") return;
+    if(m.error) return notice("error",m.error);
+    draft.ids=m.ids;
+    if(!draft.model && document.activeElement?.id!=="modelId") document.getElementById("modelId").value=draft.model=m.ids[0];
+    populate(document.getElementById("models"),draft);
+    notice("ok",tr("已识别 "+m.ids.length+" 个模型",m.ids.length+" models found"));
+  },
   // everything there is to show; sent at the start and after every change
   state(m) {
     const start = !state;
     state = m.state;
-    if (start && state.page === "speak" && any()) return move({ page: "home", pick: true });
-    if (start && state.page === "account" && any()) return move({ page: "account", look: state.use });
+    if (start && state.page === "speak" && any()) return move({ page: "sound", pick: true });
+    if (start && state.page === "account" && any()) return move({ page: "home", look: state.use });
     if (start) return move(state.first ? { page: "hello", setup: true } : { page: any() ? "home" : "first", setup: !any() });
+    if(view.page==="home" && draft && ["INPUT","SELECT"].includes(document.activeElement?.tagName)) return;
     if (view.setup) return draw();
-    if (!any() && view.page !== "key" && view.page !== "login") return move({ page: "first", setup: true });
+    if (!any() && !["home","sound","general","prefs"].includes(view.page) && view.page !== "key" && view.page !== "login") return move({ page: "first", setup: true });
     if (view.page === "account" && !(view.look === "gpt" ? state.acc.plan || state.acc.api : state.acc.deepseek)) return move({ page: "home" });
     if (view.page === "prefs" && document.activeElement?.tagName === "INPUT") return; // not while somebody types
     draw();
   },
   connected(m) {
     state = m.state;
+    if (draft && m.who===state.profile && cloud(state.use)) {
+      draft=null;
+      if(view.setup) return leave();
+      view.look=state.use;
+      selectSource(state.use,state.profile,false);
+      return notice("ok",tr("已保存并切换 · 尚未验证推理","Saved and active · inference not tested"));
+    }
     if (m.who === "plan") return move({ page: "linked" });
     if (view.page !== "key") return draw();
-    if (view.setup && view.from !== "talk") return leave();
+    if (view.from === "home") view.look=state.use;
+    if (view.setup && view.from !== "talk" && view.from !== "sound") return leave();
     move({ page: view.from === "first" ? "home" : view.from });
   },
   failed(m) {
+    if (view.page==="home" && draft) return notice("error",m.why);
     if (view.page === "key" || view.page === "login") move({ busy: false, wrong: m.why });
   },
   pasted(m) {
@@ -586,11 +762,11 @@ const SAYS = {
   },
   balance(m) {
     balance = m.text;
-    if (view.page === "account") draw();
+    if (view.page === "account" || (view.page==="home" && view.look==="deepseek")) draw();
   },
   level: (m) => state && level(m.v),
   // the window was open already, and something wants to show this page
-  go: (m) => state && !view.setup && move(m.page === "speak" ? { page: "home", pick: true } : { page: "account", look: state.use }),
+  go: (m) => state && !view.setup && move(m.page === "speak" ? { page: "sound", pick: true } : { page: "home", look: state.use }),
   // key: what was pressed, name: how it is shown; without them it was a key that cannot be used. stop: the user wants none
   key(m) {
     if (!view.grab) return;

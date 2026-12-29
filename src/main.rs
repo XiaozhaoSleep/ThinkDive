@@ -16,6 +16,7 @@ mod capture;
 mod chatgpt;
 mod chord;
 mod config;
+mod compatible;
 mod console_input;
 mod conversation;
 mod crops;
@@ -203,7 +204,7 @@ fn describe(b: &config::Provider) -> String {
 async fn authorize(cfg: &config::Config) -> Result<Auth> {
     let b = &cfg.provider;
     if b.auth == config::AuthMode::ApiKey {
-        return Ok(Auth::Key(cfg.key(&b.key_env)?));
+        return Ok(Auth::Key(crate::compatible::credential(cfg, b)?));
     }
     let p = chatgpt::Plan::open()?;
     println!("使用 ChatGPT 订阅，用量：{}", chatgpt::USAGE);
@@ -372,7 +373,7 @@ async fn run(mut cfg: config::Config, prompts: prompts::Prompts, mut args: Args,
     let auth = authorize(&cfg).await?;
     let testing = wav.is_some() || sim_file.is_some();
     let ledger = ledger::Ledger::open(&dir.join("costs.jsonl"), if testing { cfg.budget.for_tests() } else { cfg.budget.clone() }, cfg.provider.price.clone())?.on_plan(auth.plan().is_some());
-    let http = vision::client()?;
+    let http = vision::client_for(cfg.provider.compatible())?;
     let mut hearing = hearing(&cfg, &http)?;
     if let Hearing::Always { live, .. } = &mut hearing && cfg.live.open_apps {
         let names = if sim_file.is_some() { Ok(sim::PROGRAMS.map(String::from).to_vec()) } else { start_menu::programs() };

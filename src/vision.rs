@@ -164,11 +164,15 @@ struct Pictures {
 
 /// Every request brings its own credentials.
 pub fn client() -> Result<reqwest::Client> {
+    client_for(false)
+}
+
+pub fn client_for(proxy: bool) -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         // the APIs never redirect; whatever does shall not get a screenshot
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(5))
-        .read_timeout(SILENT_THINKING)
+        .read_timeout(if proxy { crate::compatible::WAIT } else { SILENT_THINKING })
         .pool_idle_timeout(Duration::from_secs(300))
         .http2_keep_alive_interval(Duration::from_secs(20))
         .http2_keep_alive_while_idle(true)
@@ -417,6 +421,7 @@ impl Vision {
     /// Open the TLS connection ahead of the first request.
     pub async fn warm(&self) {
         let b = &self.provider;
+        if b.compatible() { return; }
         if let Ok(auth) = self.auth.header().await {
             let _ = self.http.get(b.at(&if b.api == Api::OpenAi { format!("models/{}", b.model) } else { "models".into() })).header(AUTHORIZATION, auth).send().await;
         }
@@ -675,7 +680,7 @@ impl Vision {
         let mut row = Row::default();
         let t0 = Instant::now();
         let (quality, frame, back, views, film) = (self.quality, a.frame.clone(), std::mem::take(&mut a.back), std::mem::take(&mut a.views), a.film.take());
-        let silent = if a.think || self.provider.ponders() { SILENT_THINKING } else { SILENT };
+        let silent = if self.provider.compatible() { crate::compatible::WAIT } else if a.think || self.provider.ponders() { SILENT_THINKING } else { SILENT };
         *size = a.size;
         let whole = a.size;
         let twice = frame.clone().filter(|_| self.provider.second_look).map(|f| (Whole { screen: (f.w, f.h), sent: whole, scale: a.scale }, f));

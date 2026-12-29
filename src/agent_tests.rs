@@ -348,6 +348,62 @@ async fn first_answer_wins_and_older_ones_are_dropped() {
 }
 
 #[tokio::test]
+async fn speech_while_planning_replaces_the_old_request() {
+    let mut r = open_mic_rig("live-repeat");
+    r.hear("打开浏览器", 0.9, 0.9);
+    let old = r.flight();
+    let now = Instant::now();
+    r.a.on_words("打开浏览器", now, now, false);
+    let latest = r.flight();
+    assert!(latest > old && r.a.flights[&latest].known.heard == r.a.task.heard.len());
+    r.reply(old, click(5, 5));
+    assert!(r.presses().is_empty());
+}
+
+fn open_mic_rig(name: &str) -> Rig {
+    let mut r = by_task(name);
+    let to = crate::transcriber::tests::to(crate::config::Api::DeepSeek, "http://127.0.0.1:9/");
+    r.a.hearing = Hearing::Open(Arc::new(crate::transcriber::Transcriber::new(to, Key::fake("test")).unwrap()));
+    r.a.cfg.model.quick = false;
+    r
+}
+
+#[tokio::test]
+async fn open_mic_follow_up_drops_queued_steps_and_keeps_listening() {
+    let mut r = open_mic_rig("live-follow-up");
+    r.hear("点一下两个按钮", 0.9, 0.9);
+    let old = r.flight();
+    r.reply(old, click(100, 100));
+    r.reply(old, click(300, 100));
+    assert_eq!(r.presses().len(), 1);
+    let session = r.a.session.as_ref().unwrap().id;
+    let now = Instant::now();
+    r.a.on_words("接下来往下滑", now, now, true);
+    assert!(r.a.face().hears && r.a.acting.as_ref().unwrap().running.is_some());
+    r.a.on_coming(false);
+    assert!(r.a.acting.as_ref().unwrap().queue.is_empty());
+    r.hands_done(true);
+    let follow = r.flight();
+    assert!(follow > old && r.a.flights[&follow].known.heard == r.a.task.heard.len());
+    assert!(r.presses().is_empty(), "the remaining old click is never executed");
+
+    r.reply(follow, click(200, 200));
+    assert_eq!(r.presses().len(), 1);
+    let g = r.a.generation.load(Ordering::Relaxed);
+    let now = Instant::now();
+    r.a.on_words("请停止执行", now, now, false);
+    assert!(r.a.generation.load(Ordering::Relaxed) > g);
+    assert!(r.a.acting.is_none() && r.a.flights.is_empty(), "stop is local and does not ask the model");
+    assert_eq!(r.a.session.as_ref().unwrap().id, session);
+    assert!(r.a.face().mic, "stopping work is not turning the microphone off");
+
+    let now = Instant::now();
+    r.a.on_words("打开计算器", now, now, false);
+    r.a.on_decision(0.9, 0.9);
+    assert_eq!(r.asked(), Some("speech"));
+}
+
+#[tokio::test]
 async fn correction_cancels_what_was_decided() {
     let mut r = rig("correct");
     r.hear("打开记事本", 0.9, 0.9);
@@ -449,6 +505,45 @@ async fn a_question_that_hangs_gets_a_twin_even_where_only_one_is_allowed() {
     r.hear("快点", 0.9, 0.9);
     r.a.on_tick();
     assert_eq!(r.a.flights.len(), 2, "and no third one");
+}
+
+#[tokio::test]
+async fn a_superseded_http_turn_releases_its_connection_before_the_reply() {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+    let mut r = rig("cancel-http-turn");
+    r.a.cfg.model.quick = false;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let to = crate::config::Provider { url: format!("http://{}/", listener.local_addr().unwrap()), ..r.a.cfg.named(crate::config::DEEPSEEK).unwrap() };
+    let model = Arc::make_mut(&mut r.a.vision);
+    model.provider = to.clone();
+    model.line = Some(crate::conversation::Line::telling_all(to, model.auth.clone(), r.a.log.clone(), model.http.clone()));
+
+    let (received, ready) = oneshot::channel();
+    let peer = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut stream = BufReader::new(stream);
+        let mut size = 0;
+        loop {
+            let mut header = String::new();
+            assert_ne!(stream.read_line(&mut header).await.unwrap(), 0);
+            if header == "\r\n" { break; }
+            if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
+                size = value.trim().parse().unwrap();
+            }
+        }
+        assert!(size > 0);
+        stream.read_exact(&mut vec![0; size]).await.unwrap();
+        received.send(()).unwrap();
+        let read = stream.read(&mut [0]).await;
+        assert!(matches!(read, Ok(0)) || read.is_err_and(|e| matches!(e.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted)), "client closes the request without waiting for a model reply");
+    });
+    r.hear("看一下这个窗口", 0.9, 0.9);
+    tokio::time::timeout(Duration::from_secs(3), ready).await.unwrap().unwrap();
+    let when = Instant::now();
+    r.a.drop_flights(|_| true);
+    tokio::time::timeout(Duration::from_secs(2), peer).await.unwrap().unwrap();
+    println!("Abandoned HTTP request released in {} ms", when.elapsed().as_millis());
 }
 
 #[tokio::test]

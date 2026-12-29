@@ -34,8 +34,11 @@ const KEPT: usize = 16;
 pub const ONCE: &str = "once";
 
 /// Send one request. If the strict address does not take it and the usual one does, it is the usual one from now on.
-pub async fn post(http: &reqwest::Client, to: &Provider, auth: &HeaderValue, body: Bytes) -> reqwest::Result<reqwest::Response> {
-    post_to(http, to.strict(), to, auth, body).await
+pub async fn post(http: &reqwest::Client, to: &Provider, auth: &HeaderValue, body: Bytes) -> Result<reqwest::Response> {
+    if to.compatible() {
+        return crate::compatible::post(http, to, auth, body).await;
+    }
+    Ok(post_to(http, to.strict(), to, auth, body).await?)
 }
 
 async fn post_to(http: &reqwest::Client, strict: Option<String>, to: &Provider, auth: &HeaderValue, body: Bytes) -> reqwest::Result<reqwest::Response> {
@@ -120,6 +123,10 @@ impl Line {
     /// For a service that remembers nothing.
     pub fn telling_all(to: Provider, auth: Auth, log: Log, http: reqwest::Client) -> Self {
         Self { url: String::new(), auth, log, http: Some((http, to)), state: Arc::default() }
+    }
+
+    pub fn is_http(&self) -> bool {
+        self.http.is_some()
     }
 
     /// The number of the connection, if there is one that can be used now.
@@ -307,7 +314,11 @@ impl Line {
                 }
                 anyhow::Ok(())
             };
-            if let Err(e) = went.await {
+            let result = tokio::select! {
+                _ = tx.closed() => return,
+                result = went => result,
+            };
+            if let Err(e) = result {
                 let _ = tx.send(json!({"type": "error", "message": me.auth.redact(&format!("{e:#}"))}));
             }
         });

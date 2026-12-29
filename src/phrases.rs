@@ -30,7 +30,8 @@ pub fn is_refusal(utterance: &str) -> bool {
 pub fn is_stop(utterance: &str) -> bool {
     let c = clean(utterance);
     let c = c.trim_end_matches(['吧', '啊', '了']);
-    matches!(c, "停" | "停停" | "停下" | "停下来" | "停止" | "停一下" | "别动" | "取消" | "快停" | "住手" | "先停" | "先停一下" | "stop" | "stopit" | "stopthat" | "stopnow" | "pleasestop" | "stopplease" | "stopstop" | "cancel" | "cancelthat")
+    let c = c.strip_prefix('请').unwrap_or(c);
+    matches!(c, "停" | "停停" | "停下" | "停下来" | "停止" | "停一下" | "别动" | "取消" | "快停" | "住手" | "先停" | "先停一下" | "停住" | "暂停" | "暂停一下" | "停止操作" | "停止执行" | "别继续" | "stop" | "stopit" | "stopthat" | "stopnow" | "pleasestop" | "stopplease" | "stopstop" | "cancel" | "cancelthat")
 }
 
 /// The last sentence of it only says stop.
@@ -83,6 +84,8 @@ mod tests {
 
     #[test]
     fn stop_and_finish_need_the_whole_utterance() {
+        assert!(is_stop("请停止执行。") && is_stop("别继续了！"));
+        assert!(!is_stop("输入停止执行这几个字"));
         assert!(is_stop("停！") && is_stop("停下来吧。") && !is_stop("停车场在哪") && !is_stop("把音乐停了再打开"));
         assert!(ends_in_stop("停。") && ends_in_stop("打开记事本。停下！") && ends_in_stop("算出来。\n停") && ends_in_stop("Open the mail. Stop!"));
         assert!(!ends_in_stop("") && !ends_in_stop("停。打开记事本。") && !ends_in_stop("把音乐停一下。"));

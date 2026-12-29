@@ -2,6 +2,7 @@
 //! settings file. Keys are kept apart from it, see `key::Safe`, and so is what is known about the user, see `memory`.
 use crate::config::{Api, AuthMode, Config, DEEPSEEK, FAST, GPT_LIVE, Lang, OPENAI, Provider, STANDARD, Speed, with_line};
 use crate::key::{Key, Safe};
+use crate::compatible::{self, PROFILES, Profile};
 use crate::memory::{self, Memory};
 use crate::prompts::{Home, read_text, write_text};
 use crate::ui::t;
@@ -87,6 +88,11 @@ fn voice(p: &Provider, has: Has) -> Option<Who> {
 }
 
 fn fit_to(p: &mut Provider, has: Has) {
+    if p.compatible() {
+        if !has.deepseek { p.live.clear(); }
+        if !has.deepseek && has.api { p.transcribe = OPENAI.into(); }
+        return;
+    }
     if needs(p) != Who::Plan {
         return;
     }
@@ -191,7 +197,7 @@ impl Accounts {
     pub fn ready(&self) -> bool {
         let cfg = self.config();
         let own = Api::named(&cfg.provider.name).is_none();
-        if own && cfg.provider.auth == AuthMode::ApiKey { cfg.key(&cfg.provider.key_env).is_ok() } else { Has::of(&cfg).has(needs(&cfg.provider)) }
+        if own && cfg.provider.auth == AuthMode::ApiKey { compatible::credential(&cfg, &cfg.provider).is_ok() } else { Has::of(&cfg).has(needs(&cfg.provider)) }
     }
 
     pub fn lang(&self) -> Lang {
@@ -221,13 +227,23 @@ impl Accounts {
         let mic = &cfg.audio.microphone;
         // the settings may name only a part of it
         let mic = mics.iter().find(|m| !mic.is_empty() && m.to_lowercase().contains(&mic.to_lowercase())).unwrap_or(mic);
+        let mut profiles = json!({});
+        for (id, default) in PROFILES {
+            let saved = cfg.named(&format!("td_{id}")).ok().filter(Provider::compatible);
+            let url = saved.as_ref().map_or(default, |p| p.url.as_str());
+            let key = Profile::new(id, url).is_ok_and(|p| cfg.key(&p.key_env).is_ok());
+            profiles[id] = json!({"url":url, "default":default, "saved":key,
+                "model":saved.as_ref().map_or("", |p| p.model.as_str()), "chat":saved.as_ref().map_or(id != "cc_switch", |p| p.chat)});
+        }
         let mut rows = vec![gives("use", "model", if cfg.provider.api == Api::DeepSeek { "deepseek" } else { "gpt" }, [["gpt", "GPT"], ["deepseek", "DeepSeek"]])];
         if cfg.provider.api == Api::OpenAi {
             rows.push(gives("speed", "speed", if [FAST, "priority"].contains(&cfg.provider.tier.as_str()) { "fast" } else { "normal" }, [["normal", "normal"], ["fast", "quick"]]));
         }
         rows.push(gives("pointer", "pointer", if cfg.mouse.speed == Speed::Slow { "slow" } else { "fast" }, [["slow", "slow"], ["fast", "fast"]]));
         json!({
-            "use": if cfg.provider.api == Api::DeepSeek { "deepseek" } else { "gpt" },
+            "profiles": profiles,
+            "profile": cfg.provider.name.strip_prefix("td_").unwrap_or(""),
+            "use": if cfg.provider.compatible() { if cfg.provider.name == "td_qwen" { "qwen" } else { "gateway" } } else if cfg.provider.api == Api::DeepSeek { "deepseek" } else { "gpt" },
             "gpt": account.name(),
             "voice": voice(&openai, has).map_or("", Who::name),
             "acc": {"deepseek": has.deepseek, "plan": has.plan, "api": has.api},
@@ -236,7 +252,7 @@ impl Accounts {
             "talk": {
                 "mode": if now.live.is_empty() { "key" } else { "open" },
                 // a ChatGPT plan does not pay for something that listens all the time
-                "needs": if needs(&cfg.provider) == Who::Plan && !has.api { "api" } else { "" },
+                "needs": if cfg.provider.compatible() && !has.deepseek { "deepseek" } else if needs(&cfg.provider) == Who::Plan && !has.api { "api" } else { "" },
                 "key": cfg.hotkeys.talk, "name": keys::pretty(&cfg.hotkeys.talk),
                 "mic": mic, "mics": mics,
             },
@@ -273,6 +289,24 @@ impl Accounts {
         write_text(&path, &all)
     }
 
+    pub async fn discover(&self, profile: &Profile, input: &str) -> Result<Vec<String>> {
+        profile.models(profile.key(&self.config(), input)?).await
+    }
+
+    pub fn enable(&self, p: Profile, model: &str, key: &str, chat: bool) -> Result<()> {
+        let model = model.trim();
+        anyhow::ensure!(compatible::valid_model(model), "请选择或填写有效的模型 ID");
+        p.key(&self.config(), key)?;
+        let section = format!("provider.{}", p.name);
+        let mut lines = vec![("model".into(), "provider", text(&p.name))];
+        for (k,v) in [("api", DEEPSEEK), ("model", model), ("url", &p.url), ("key_env", &p.key_env), ("auth", "api_key")] {
+            lines.push((section.clone(), k, text(v)));
+        }
+        lines.push((section, "chat", (chat || p.name == "td_qwen").to_string()));
+        p.store(key)?;
+        self.write(lines)
+    }
+
     pub fn set(&self, id: &str, value: &str) -> Result<()> {
         if id == "gpt" && let Some(who) = Who::named(value).filter(|w| *w != Who::DeepSeek) {
             return self.write(self.switch(who));
@@ -292,6 +326,11 @@ impl Accounts {
     /// Everything as it was delivered, but whoever is connected stays, and so do who is used and the language.
     pub fn reset(&self) -> Result<()> {
         let cfg = self.config();
+        if cfg.provider.compatible() {
+            let p = &cfg.provider;
+            self.0.restore()?;
+            return self.enable(Profile::new(&p.name[3..], &p.url)?, &p.model, "", p.chat);
+        }
         self.0.restore()?;
         let mut l = use_it(needs(&cfg.provider));
         l.push(("app".into(), "language", text(cfg.app.language.name())));
@@ -306,6 +345,7 @@ impl Accounts {
         let keep = || -> Result<()> {
             Safe::usual().context(NO_HOME)?.put(&p.key_env, key)?;
             self.write(match to {
+                "speech" => return Ok(()),
                 "voice" => hear_with(who),
                 "open" => [hear_with(who), talk(true, &self.config())].concat(),
                 _ => self.switch(who),
@@ -327,7 +367,7 @@ impl Accounts {
             let p = cfg.named(who.api().name()).map_err(|e| anyhow!(e))?;
             Safe::usual().context(NO_HOME)?.cut(&p.key_env, &cfg.env_file)?;
         }
-        if needs(&cfg.provider) == who && let Some(other) = instead(who, Has::of(&cfg)) {
+        if !cfg.provider.compatible() && needs(&cfg.provider) == who && let Some(other) = instead(who, Has::of(&cfg)) {
             self.write(self.switch(other))?;
         }
         Ok(())

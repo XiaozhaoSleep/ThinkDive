@@ -495,6 +495,7 @@ async fn asked_twice_the_quicker_answer_counts() {
 /// One question that thinks, and after a while the same one without thinking: (the first, the second).
 fn plainly(r: &mut Rig, words: &str) -> (u64, u64) {
     r.a.cfg.provider.plain_after_ms = 60;
+    r.a.cfg.provider.effort = "high".into();
     r.type_in(words);
     let first = r.flight();
     r.a.on_tick();
@@ -506,6 +507,18 @@ fn plainly(r: &mut Rig, words: &str) -> (u64, u64) {
     let second = r.flight();
     assert!(second > first && r.a.flights[&second].plain && !r.a.flights[&first].plain);
     (first, second)
+}
+
+#[tokio::test]
+async fn a_request_without_thinking_does_not_get_a_plain_retry() {
+    let mut r = held("already-plain", None);
+    r.a.cfg.provider.plain_after_ms = 60;
+    r.a.cfg.provider.effort = "none".into();
+    r.type_in("点这个");
+    let id = r.flight();
+    r.a.flights.get_mut(&id).unwrap().t0 -= Duration::from_millis(80);
+    r.a.ask_plainly();
+    assert_eq!(r.whys(), ["speech"]);
 }
 
 #[tokio::test]
@@ -668,7 +681,7 @@ async fn a_page_that_has_loaded_is_asked_about_at_once() {
     r.end(id);
     r.hands_done(true);
     r.hands_done(false);
-    assert_eq!(r.whys(), ["next step", "next step"]);
+    assert_eq!(r.whys(), ["next step"], "one look is enough until the screen changes");
     let old: Vec<_> = r.a.flights.keys().copied().collect();
     r.a.store.push(flat(1920, 1080, 200));
     std::thread::sleep(rest);

@@ -141,6 +141,7 @@ pub const OPENAI_URL: &str = "https://api.openai.com/v1";
 const DEEPSEEK_URL: &str = "https://api.deepseek.com";
 
 lines!(ProviderLines {
+    chat: bool,
     api: String,
     /// Only in files of an earlier version. It means nothing any more.
     #[allow(dead_code)]
@@ -168,6 +169,7 @@ lines!(ProviderLines {
 /// The model that looks at the screen and works the mouse and the keyboard, and what goes with it.
 #[derive(Clone, Debug)]
 pub struct Provider {
+    pub chat: bool,
     pub name: String,
     pub api: Api,
     pub auth: AuthMode,
@@ -215,11 +217,11 @@ impl Provider {
         let s = String::from;
         match api {
             Api::OpenAi => Self {
-                name: s(OPENAI), api, auth: AuthMode::ApiKey, model: s("gpt-6.1-terra"), effort: s("none"), think: s("medium"), tier: s("fast"), small_height: 600, halves: false, show_press: false, second_look: false, ahead: false, twice: false, plain_after_ms: 0, keep_tokens: 32_000,
+                chat: false, name: s(OPENAI), api, auth: AuthMode::ApiKey, model: s("gpt-6.1-terra"), effort: s("none"), think: s("medium"), tier: s("fast"), small_height: 600, halves: false, show_press: false, second_look: false, ahead: false, twice: false, plain_after_ms: 0, keep_tokens: 32_000,
                 url: s(OPENAI_URL), key_env: s("OPENAI_API_KEY"), live: String::new(), transcribe: s(OPENAI), price: Price::default(), loose: Arc::default(),
             },
             Api::DeepSeek => Self {
-                name: s(DEEPSEEK), api, auth: AuthMode::ApiKey, model: s("deepseek-flash"), effort: s("none"), think: s("high"), tier: String::new(), small_height: 0, halves: false, show_press: true, second_look: true, ahead: true, twice: true, plain_after_ms: 4000, keep_tokens: 48_000,
+                chat: false, name: s(DEEPSEEK), api, auth: AuthMode::ApiKey, model: s("deepseek-flash"), effort: s("none"), think: s("high"), tier: String::new(), small_height: 0, halves: false, show_press: true, second_look: true, ahead: true, twice: true, plain_after_ms: 4000, keep_tokens: 48_000,
                 url: s(DEEPSEEK_URL), key_env: s("DEEPSEEK_API_KEY"), live: String::new(), transcribe: s(DEEPSEEK), price: Price::default(), loose: Arc::default(),
             },
         }
@@ -243,7 +245,7 @@ impl Provider {
 
     /// It thinks before every answer, long enough that nothing is heard of it for a while.
     pub fn ponders(&self) -> bool {
-        !matches!(self.effort.as_str(), "" | "none" | "minimal" | "low")
+        self.compatible() || !matches!(self.effort.as_str(), "" | "none" | "minimal" | "low")
     }
 }
 
@@ -383,6 +385,17 @@ impl Config {
     fn settle(mut self, auth: Option<AuthMode>) -> Result<Self, String> {
         self.provider = self.named(&self.model.provider)?;
         self.provider.auth = auth.unwrap_or(self.provider.auth);
+        if self.provider.compatible() {
+            self.model.quick = false;
+            self.model.max_parallel = 1;
+            self.model.film = false;
+            self.provider.twice = false;
+            self.provider.ahead = false;
+            self.provider.second_look = false;
+            self.provider.plain_after_ms = 0;
+            // Recognition uses a separate service; never forward audio to the selected gateway.
+            if !self.provider.live.eq_ignore_ascii_case(DEEPSEEK) { self.provider.live.clear(); }
+        }
         self.check()?;
         Ok(self)
     }
@@ -410,6 +423,7 @@ impl Config {
         Ok(Provider {
             name: if own { found.map_or(name, |f| f.0).trim().into() } else { api.name().into() },
             api,
+            chat: l.chat.unwrap_or(false),
             auth: l.auth.unwrap_or(base.auth),
             model: l.model.unwrap_or(base.model),
             effort: l.effort.unwrap_or(base.effort),
@@ -465,7 +479,7 @@ impl Config {
         let name = self.provider.transcribe.trim();
         let api = Api::named(name).ok_or_else(|| format!("[provider.{}] transcribe = \"{name}\" 不支持，可用：{OPENAI}、{DEEPSEEK}", self.provider.name))?;
         let l = self.transcribe.iter().find(|(n, _)| n.trim().eq_ignore_ascii_case(name)).map(|(_, l)| l.clone()).unwrap_or_default();
-        let home = if self.provider.api == api { self.provider.clone() } else { self.named(api.name())? };
+        let home = if self.provider.api == api && !self.provider.compatible() { self.provider.clone() } else { self.named(api.name())? };
         let (model, usd, streaming) = if api == Api::OpenAi { ("gpt-transcribe", 0.27, "gpt-live-transcribe") } else { ("asr", 0.058, "") };
         Ok(Transcribe {
             api,

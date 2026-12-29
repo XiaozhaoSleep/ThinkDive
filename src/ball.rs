@@ -156,6 +156,7 @@ struct State {
     face: Face,
     engine: Engine,
     note: Option<(String, Instant)>,
+    transcript: Option<(String, Instant)>,
     done: Option<Instant>,
     hint: Option<(String, Instant)>,
     trouble: Option<(Trouble, Instant)>,
@@ -183,6 +184,9 @@ impl State {
             (Engine::On, _) => self.at_work(now),
         };
         if let Some((text, _)) = self.note.as_ref().filter(|n| look.note.is_empty() && fresh(n.1, NOTE_STAYS)) {
+            look.note = text.clone();
+        }
+        if let Some((text, _)) = self.transcript.as_ref().filter(|n| self.face.up && look.note.is_empty() && fresh(n.1, NOTE_STAYS)) {
             look.note = text.clone();
         }
         // whoever is listened to can see it, always
@@ -224,7 +228,7 @@ impl State {
     fn next(&self, now: Instant) -> Option<Duration> {
         let left = |since: Option<Instant>, stays: Duration| since.and_then(|s| (s + stays).checked_duration_since(now));
         let stopped = self.stopped.as_ref().map(|s| s.0);
-        [left(stopped, PRESSED_FOR), left(stopped, STOPPED_STAYS), left(self.note.as_ref().map(|n| n.1), NOTE_STAYS), left(self.done, DONE_STAYS), left(self.trouble.map(|x| x.1), TROUBLE_STAYS), left(self.hint.as_ref().map(|h| h.1), HINT_STAYS)].into_iter().flatten().min()
+        [left(stopped, PRESSED_FOR), left(stopped, STOPPED_STAYS), left(self.note.as_ref().map(|n| n.1), NOTE_STAYS), left(self.transcript.as_ref().map(|n| n.1), NOTE_STAYS), left(self.done, DONE_STAYS), left(self.trouble.map(|x| x.1), TROUBLE_STAYS), left(self.hint.as_ref().map(|h| h.1), HINT_STAYS)].into_iter().flatten().min()
     }
 
     fn told(&mut self, f: Front) {
@@ -247,11 +251,15 @@ impl State {
                     // they try it again
                     self.trouble = None;
                 }
+                if !face.up {
+                    self.transcript = None;
+                }
                 self.face = face;
             }
             Front::Trouble(x) => self.trouble = x.map(|x| (x, Instant::now())),
             Front::Done => self.done = Some(Instant::now()),
             Front::Note(text) => self.note = Some((text, Instant::now())),
+            Front::Transcript(text) => self.transcript = Some((text, Instant::now())),
         }
     }
 
@@ -992,7 +1000,7 @@ impl Stage {
     fn new(buttons: StopButton, own: Sender<Cmd>, wish: Box<dyn Fn(Wish)>) -> Result<Self> {
         let [x0, y0, x1, y1] = display((0, 0));
         let k = scaling((0, 0));
-        let state = State { face: Face::default(), engine: Engine::Off, note: None, done: None, hint: None, trouble: None, typing: None, last: String::new(), stopped: None, hidden: false };
+        let state = State { face: Face::default(), engine: Engine::Off, note: None, transcript: None, done: None, hint: None, trouble: None, typing: None, last: String::new(), stopped: None, hidden: false };
         let d2 = D2::new()?;
         let layout = layout(&Look::ball(Pose::Rest), &d2, k);
         Ok(Self {
@@ -1111,6 +1119,7 @@ impl Stage {
             Cmd::Engine(e) => {
                 if e != Engine::On {
                     self.state.face = Face::default();
+                    self.state.transcript = None;
                     self.flight.stays = false;
                     self.flight.leave(self.home(now), now);
                 }
@@ -1480,7 +1489,7 @@ mod tests {
     }
 
     fn state(face: Face) -> State {
-        State { face, engine: Engine::On, note: None, done: None, hint: None, trouble: None, typing: None, last: String::new(), stopped: None, hidden: false }
+        State { face, engine: Engine::On, note: None, transcript: None, done: None, hint: None, trouble: None, typing: None, last: String::new(), stopped: None, hidden: false }
     }
 
     fn bar(text: &str, stop: bool, moves: bool) -> Option<Bar> {
@@ -1514,6 +1523,21 @@ mod tests {
         let l = look(Face { question: Some("发送给王明？".into()), bar: bar("执行中", true, false), ..live.clone() });
         assert_eq!((l.text.as_str(), l.right), ("发送给王明？", Right::Answer));
         assert_eq!(look(Face { lost: true, open: false, up: false, mic: false, ..live }).right, Right::Mend("连接".into()));
+    }
+
+    #[test]
+    fn transcript_updates_without_replacing_work_status_or_controls() {
+        let face = Face { live: true, open: true, up: true, mic: true, hears: true, bar: bar("执行中", true, true), ..Default::default() };
+        let mut s = state(face.clone());
+        s.told(Front::Transcript("听到：打开浏览器".into()));
+        let l = s.look(Instant::now()).unwrap();
+        assert_eq!((l.text.as_str(), l.note.as_str(), l.right, l.pose), ("执行中", "听到：打开浏览器", Right::Stop, Pose::Hear));
+        s.told(Front::Transcript("听到：停下".into()));
+        assert_eq!(s.look(Instant::now()).unwrap().note, "听到：停下");
+        assert!(s.look(Instant::now() + NOTE_STAYS * 2).unwrap().note.is_empty());
+        s.told(Front::Face(Face::default()));
+        s.told(Front::Face(face));
+        assert!(s.look(Instant::now()).unwrap().note.is_empty());
     }
 
     #[test]

@@ -84,6 +84,8 @@ pub enum Front {
     Done,
     /// A few words for the user. They go away by themselves.
     Note(String),
+    /// Latest speech transcription. It is displayed locally, not recorded by the UI.
+    Transcript(String),
     /// Something is wrong that the user can do something about; None: not any more.
     Trouble(Option<Trouble>),
 }
@@ -117,6 +119,16 @@ pub fn has_front() -> bool {
 pub fn front(f: Front) {
     if let Some(tell) = FRONT.get() {
         tell(f);
+    }
+}
+
+pub fn transcript(text: &str) {
+    let text = text.trim();
+    if has_front() && !text.is_empty() {
+        let recent = tail(text, 112);
+        let clipped = if recent.len() < text.len() { "…" } else { "" };
+        let line = recent.split_whitespace().collect::<Vec<_>>().join(" ");
+        front(Front::Transcript(format!("{}{clipped}{line}", t("听到：", "Heard: "))));
     }
 }
 
