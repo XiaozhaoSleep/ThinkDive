@@ -49,6 +49,12 @@ pub async fn run(cfg: Config, auth: Auth, prompts: Prompts, meta: &Path, dir: &P
                     aimed.get_or_insert_with(|| (t0.elapsed().as_millis() as u64, to_native(x, y, size, native)));
                 }
                 ModelEv::Call { action, target, .. } => {
+                    if got.is_some() { return; }
+                    if target.as_ref().is_some_and(|t| t.not_found) {
+                        error = Some("target not found during the second look".into());
+                        got = Some(action);
+                        return;
+                    }
                     what = what.take().or(target.map(|t| t.what));
                     if let (None, Some((x, y))) = (&first, action.point()) {
                         first = Some((t0.elapsed().as_millis() as u64, to_native(x, y, size, native)));
@@ -61,7 +67,7 @@ pub async fn run(cfg: Config, auth: Auth, prompts: Prompts, meta: &Path, dir: &P
             };
             vision.ask(Ask { frame: Some(frame.clone()), size: sent, ..Ask::quick(text, (false, false)) }, hold, on).await;
             n += 1;
-            let b: Vec<f64> = t["box"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+            let b: [f64; 4] = serde_json::from_value(t["box"].clone()).context("每个目标应包含四个数值坐标")?;
             let hit = matches!(got, Some(Action::Click { .. }))
                 && first.is_some_and(|(_, (x, y))| x as f64 >= b[0] && y as f64 >= b[1] && x as f64 <= b[2] && y as f64 <= b[3]);
             hits += hit as usize;

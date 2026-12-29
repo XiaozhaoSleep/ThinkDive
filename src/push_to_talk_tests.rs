@@ -919,7 +919,11 @@ async fn pretend_deepseek(script: Vec<Vec<(&'static str, Value)>>) -> (String, m
                     let call = |name: &str, args: Value| json!({"type": "function_call", "name": name, "arguments": args.to_string()});
                     // one of three is far off, and it is the first to answer
                     let odd = looks.fetch_add(1, Ordering::Relaxed) % 3 == 0;
-                    let call = if about.contains("找不到") { call("not_here", json!({})) } else { call("point", if odd { json!({"x": 100, "y": 500}) } else { json!({"x": 500, "y": 280}) }) };
+                    let call = if about.contains("找不到") || (odd && about.contains("漏一个")) {
+                        call("not_here", json!({}))
+                    } else {
+                        call("point", if odd { json!({"x": 100, "y": 500}) } else { json!({"x": 500, "y": 280}) })
+                    };
                     let answer = json!({"output": [call], "usage": {"input_tokens": 700, "output_tokens": 12}}).to_string();
                     let status = if about.contains("出错") { "400 Bad Request" } else { "200 OK" };
                     let _ = tx.send(body);
@@ -986,6 +990,36 @@ fn deepseek(r: &mut Rig, url: String) {
     r.a.vision = Arc::new(Vision { http: old.http.clone(), auth: Auth::Key(Key::fake("test")), provider: provider.clone(), quality: 85, prompts: Arc::new(crate::prompts::Prompts::of(Api::DeepSeek)), case, line: Some(line) });
     r.a.cfg = cfg;
     r.a.cfg.provider = provider;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn deepseek_recovers_an_application_from_a_noisy_transcript() {
+    let mut r = held("deepseek-app-recovery", None);
+    let app = |name: &str| ("open_app", json!({"name": name}));
+    let (url, mut asked) = pretend_deepseek(vec![
+        vec![app("伊之浏览器"), ("type_text", json!({"text": "不要输入"}))],
+        vec![app("Microsoft Edge")],
+        vec![("done", json!({}))],
+    ]).await;
+    deepseek(&mut r, url);
+    let talk = r.press();
+    r.written_down(talk, Ok("打开伊之浏览器"));
+    let first = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let e = r._ev.recv().await.unwrap();
+            if matches!(e, Ev::Model(..)) { r.a.on(e); }
+            let did = r.presses();
+            if !did.is_empty() { break did; }
+        }
+    }).await.expect("the first tool call");
+    assert_eq!(first, ["open_app(\"伊之浏览器\")"]);
+    r.executor(Kind::Failed(APP_UNKNOWN), false);
+    let did = r.until("the end", |r| r.a.task.finished.is_some()).await;
+    assert_eq!(did, ["open_app(\"Microsoft Edge\")"], "only the corrected app name is retried");
+    let questions: Vec<_> = std::iter::from_fn(|| asked.try_recv().ok()).collect();
+    assert!(texts(&questions[0]).contains("Local application names"));
+    let recovery = texts(&questions[1]);
+    assert!(recovery.contains("Local application names") && recovery.contains("Microsoft Edge") && recovery.contains("Do not retry the unmatched name"), "{recovery}");
 }
 
 /// Where a click on the picture that DeepSeek gets lands on a screen of 1920x1080.
@@ -1057,7 +1091,7 @@ async fn small_things_are_looked_at_twice_and_nothing_overtakes_them() {
     let mut r = held("twice", None);
     let click = |what: &str, small: bool, x: i32| ("click", json!({"target": what, "small": small, "x": x, "y": 300}));
     let (url, mut asked) = pretend_deepseek(vec![
-        vec![click("保存图标", true, 400), ("type_text", json!({"text": "你好"})), click("大按钮", false, 700), click("找不到的小叉", true, 900)],
+        vec![click("保存图标", true, 400), ("type_text", json!({"text": "你好"})), click("大按钮", false, 700)],
         vec![click("出错的箭头", true, 1000)],
         vec![("done", json!({}))],
     ])
@@ -1069,17 +1103,50 @@ async fn small_things_are_looked_at_twice_and_nothing_overtakes_them() {
     let whole = Whole { screen: (1920, 1080), sent: (1722, 966), scale: 1.0 };
     let (x, y) = whole.on_whole(&whole.near((400, 300)), (500.0, 280.0));
     assert_eq!((x - 400, y - 300), (9, 4));
-    let first = [there(x, y), "type_text(\"你好\")".into(), there(700, 300), there(900, 300), there(1000, 300)];
-    assert_eq!(did, first, "in the order in which it wrote them; where the second look fails, the place stays");
+    let first = [there(x, y), "type_text(\"你好\")".into(), there(700, 300), there(1000, 300)];
+    assert_eq!(did, first, "in order; a request error does not override the first look");
     let all: Vec<Value> = std::iter::from_fn(|| asked.try_recv().ok()).collect();
     let (looks, asks): (Vec<_>, Vec<_>) = all.iter().partition(|q| q["tools"][0]["name"] == "point");
-    assert_eq!((looks.len(), asks.len()), (9, 3), "only for what it calls small, and three times each");
+    assert_eq!((looks.len(), asks.len()), (6, 3), "only for what it calls small, and three times each");
     assert!(looks[0]["input"].to_string().contains("要点的是：保存图标") && pictures(looks[0]) == 1 && looks[0]["reasoning"]["effort"] == "none");
     let log = r.written();
-    assert!(log.contains("\"second_looks\":[") && log.contains("\"agreed\":true") && log.contains("HTTP 400"), "{log}");
+    assert!(log.contains("\"second_looks\":[") && log.contains("\"agreed\":true") && log.contains("\"agreed\":false") && log.contains("HTTP 400") && !log.contains("\"not_here\":"), "{log}");
     assert!(log.contains("\"small\":true") && log.contains("\"small\":false"));
     // told in words, it still says what was pressed
     assert!(r.log().contains(" on \"保存图标\" -> done"), "{}", r.log());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_not_here_does_not_short_circuit_the_other_second_looks() {
+    let mut r = held("not-here", None);
+    let click = |what: &str, x: i32| ("click", json!({"target": what, "small": true, "x": x, "y": 300}));
+    let (url, mut asked) = pretend_deepseek(vec![vec![click("漏一个的图标", 400)], vec![("done", json!({}))]]).await;
+    deepseek(&mut r, url);
+    r.type_in("点一下图标");
+    let did = r.until("the end", |r| r.a.task.finished.is_some()).await;
+    let whole = Whole { screen: (1920, 1080), sent: (1722, 966), scale: 1.0 };
+    let (x, y) = whole.on_whole(&whole.near((400, 300)), (500.0, 280.0));
+    assert_eq!(did, [there(x, y)], "two agreeing points still win after a fast not_here");
+    let looks = std::iter::from_fn(|| asked.try_recv().ok()).filter(|q| q["tools"][0]["name"] == "point").count();
+    assert_eq!(looks, 3);
+    let log = r.written();
+    assert!(log.contains("\"agreed\":true") && log.contains("\"not_here\":1"), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_missing_second_look_target_stops_the_click_and_following_steps() {
+    let mut r = held("missing-target", None);
+    let (url, mut asked) = pretend_deepseek(vec![
+        vec![("click", json!({"target": "找不到的小叉", "small": true, "x": 400, "y": 300})), ("type_text", json!({"text": "不要输入"}))],
+        vec![("done", json!({}))],
+    ]).await;
+    deepseek(&mut r, url);
+    r.type_in("点一下小叉");
+    let did = r.until("the end", |r| r.a.task.finished.is_some()).await;
+    assert!(did.is_empty(), "the missing click and its dependent typing must not execute: {did:?}");
+    let (looks, asks): (Vec<_>, Vec<_>) = std::iter::from_fn(|| asked.try_recv().ok()).partition(|q| q["tools"][0]["name"] == "point");
+    assert_eq!((looks.len(), asks.len()), (3, 2));
+    assert!(asks[1]["input"].to_string().contains("the target was not found in the enlarged views"), "the next request explains what was skipped");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

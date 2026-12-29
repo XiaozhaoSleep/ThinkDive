@@ -48,13 +48,15 @@ pub struct Target {
     pub what: String,
     /// So small that it may well miss it at the first look.
     pub small: bool,
+    /// The enlarged views could not find it; the click must not reach the executor.
+    pub not_found: bool,
 }
 
 impl Target {
     fn of(name: &str, f: &Fields) -> Option<Self> {
         let what = f.closed.get("target").and_then(Value::as_str).map(str::trim).filter(|w| !w.is_empty())?;
         let presses = ["click", "double_click", "right_click"].contains(&name);
-        presses.then(|| Self { what: what.into(), small: f.closed.get("small").and_then(Value::as_bool).unwrap_or(false) })
+        presses.then(|| Self { what: what.into(), small: f.closed.get("small").and_then(Value::as_bool).unwrap_or(false), not_found: false })
     }
 }
 
@@ -104,6 +106,8 @@ pub struct Ask {
     pub link: Option<Link>,
     /// The user is still talking: only the beginning of the newest sentence is known.
     pub open: bool,
+    /// An app-only request must not invite taskbar clicks or typing.
+    pub app_only: bool,
 }
 
 impl Ask {
@@ -113,14 +117,14 @@ impl Ask {
 
     /// A question that only needs the words.
     pub fn quick(text: String, marks: (bool, bool)) -> Self {
-        Self { frame: None, back: vec![], text, marks, views: vec![], film: None, think: false, plain: false, size: (1920, 1080), scale: 1.0, link: None, open: false }
+        Self { frame: None, back: vec![], text, marks, views: vec![], film: None, think: false, plain: false, size: (1920, 1080), scale: 1.0, link: None, open: false, app_only: false }
     }
 }
 
 /// The longest silence of a request before the connection counts as dead: thinking makes none of it visible.
 const SILENT: Duration = Duration::from_secs(12);
 const SILENT_THINKING: Duration = Duration::from_secs(60);
-/// Nobody waits longer than this for a second look: then the place stays as it was.
+/// Nobody waits longer than this for a second look: use only the answers that arrived in time.
 const SECOND_LOOK: Duration = Duration::from_millis(3500);
 /// Whether something was meant for us is known after about half a second. Whoever takes so much longer is asked again.
 const MEANT: Duration = Duration::from_millis(2000);
@@ -496,8 +500,16 @@ impl Vision {
             content.extend(picture(format!("Screen now, {}x{} pixels:", a.size.0, a.size.1), url));
         }
         input.push(json!({"role": "user", "content": content}));
-        set("instructions", json!(self.prompts.main(self.case)));
-        set("tools", tools(&self.prompts, self.case));
+        let offered = tools(&self.prompts, self.case);
+        if a.app_only {
+            let mut choices = quick_tools(&self.prompts, false, false);
+            choices.as_array_mut().unwrap().extend(offered.as_array().unwrap().iter().filter(|tool| tool["name"] == "reply" || tool["name"] == "done").cloned());
+            set("instructions", json!(self.prompts.main(self.case) + "\nThis request is only about opening or switching to an application. Use open_app with a matching local name; do not click, type, or search. Ask with reply if the match is unclear."));
+            set("tools", choices);
+        } else {
+            set("instructions", json!(self.prompts.main(self.case)));
+            set("tools", offered);
+        }
         set("input", json!(input));
         b
     }
@@ -585,7 +597,7 @@ impl Vision {
         bail!("连接提前结束")
     }
 
-    /// Where on this enlarged part of the screen the thing really is. None: it says that it is not there, or does not say where.
+    /// Where on this enlarged part of the screen the thing really is. None means an explicit not_here.
     async fn find(&self, picture: &str, (w, h): (u32, u32), what: &str, hold: Hold) -> Result<Option<(f64, f64)>> {
         let p = &self.prompts;
         let content = json!([{"type": "input_text", "text": p.tool("second_look_target").replace("{target}", what)}, {"type": "input_text", "text": format!("{w}x{h} pixels:")},
@@ -594,19 +606,15 @@ impl Vision {
             "tools": second_look_tools(p), "input": [{"role": "user", "content": content}]});
         let r: Value = self.send(body).await?.json().await?;
         hold.settle(token_cost(&self.provider.model, &self.provider.price, "", &r["usage"]), json!({"model": self.provider.model, "second_look": true, "usage": r["usage"]}));
-        let call = r["output"].as_array().into_iter().flatten().find(|o| o["type"] == "function_call" && o["name"] == "point");
-        let Some(f) = call.and_then(|c| c["arguments"].as_str()).map(|a| fields(a).closed) else { return Ok(None) };
-        let on = |k: &str, most: u32| f.get(k).and_then(Value::as_f64).filter(|v| (0.0..=most as f64).contains(v));
-        Ok(on("x", w).zip(on("y", h)))
+        second_look_answer(&r, (w, h))
     }
 
     /// The same step, but at the place where a second look finds its target.
     async fn look_twice(self, whole: Whole, frame: Arc<Frame>, action: Action, call: String, target: Target, holds: Vec<Hold>, looked: Looked) -> ModelEv {
         let (t0, at) = (Instant::now(), action.point().unwrap_or_default());
         let (near, quality) = (whole.near(at), self.quality);
-        let near_by = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs() <= AGREE && (a.1 - b.1).abs() <= AGREE;
         // what each answer says, and what went wrong
-        let (mut said, mut trouble) = (vec![], vec![]);
+        let (mut votes, mut trouble) = (SecondLook::new(at), vec![]);
         let asking = async {
             let part = near.clone();
             let picture = match tokio::task::spawn_blocking(move || part.jpeg(&frame, quality).map(|j| url(&j))).await {
@@ -618,31 +626,28 @@ impl Vision {
             };
             let mut all: FuturesUnordered<_> = holds.into_iter().map(|h| self.find(&picture, near.size, &target.what, h)).collect();
             while let Some(r) = all.next().await {
-                let to = match r {
-                    Ok(Some(p)) => whole.on_whole(&near, p),
-                    Ok(None) => at,
+                let found = match r {
+                    Ok(p) => p.map(|p| whole.on_whole(&near, p)),
                     Err(e) => {
                         trouble.push(self.auth.redact(&format!("{e:#}")));
                         continue;
                     }
                 };
-                said.push(to);
-                if near_by(to, at) {
-                    said = vec![to];
-                    return true;
-                }
-                if let Some(o) = said[..said.len() - 1].iter().find(|o| near_by(**o, to)) {
-                    said = vec![((o.0 + to.0) / 2, (o.1 + to.1) / 2)];
+                if votes.take(found) {
                     return true;
                 }
             }
             false
         };
         let agreed = tokio::time::timeout(SECOND_LOOK, asking).await;
-        // if no two of them agree, the one closest to the first look
-        let to = said.iter().copied().min_by_key(|p: &(i32, i32)| (p.0 - at.0).abs() + (p.1 - at.1).abs()).unwrap_or(at);
-        looked.lock().unwrap().push(json!({"ms": t0.elapsed().as_millis() as u64, "moved": [to.0 - at.0, to.1 - at.1], "agreed": agreed.ok(), "trouble": trouble}));
-        ModelEv::Call { action: action.with_points(|_| to), call, target: Some(target) }
+        let picked = votes.pick(agreed.as_ref().is_ok_and(|ok| *ok));
+        let to = picked.unwrap_or(at);
+        let mut entry = json!({"ms": t0.elapsed().as_millis() as u64, "moved": [to.0 - at.0, to.1 - at.1], "agreed": agreed.ok(), "trouble": trouble});
+        if votes.missed > 0 {
+            entry["not_here"] = json!(votes.missed);
+        }
+        looked.lock().unwrap().push(entry);
+        ModelEv::Call { action: action.with_points(|_| to), call, target: Some(Target { not_found: picked.is_none(), ..target }) }
     }
 
     async fn run(&self, a: Ask, hold: Hold, size: &mut (u32, u32), on: &mut impl FnMut((u32, u32), ModelEv)) -> Result<()> {
@@ -789,6 +794,72 @@ impl Vision {
     }
 }
 
+fn second_look_answer(r: &Value, (w, h): (u32, u32)) -> Result<Option<(f64, f64)>> {
+    if r["status"].as_str().is_some_and(|s| s != "completed") {
+        bail!("second look did not complete");
+    }
+    let mut calls = r["output"].as_array().into_iter().flatten().filter(|o| o["type"] == "function_call");
+    let call = calls.next().context("second look returned no tool call")?;
+    if calls.next().is_some() {
+        bail!("second look returned more than one tool call");
+    }
+    let args: Value = serde_json::from_str(call["arguments"].as_str().context("second look returned no arguments")?)?;
+    match call["name"].as_str() {
+        Some("not_here") if args.as_object().is_some_and(|a| a.is_empty()) => Ok(None),
+        Some("point") => {
+            let on = |k: &str, most: u32| args[k].as_f64().filter(|v| (0.0..most as f64).contains(v));
+            on("x", w).zip(on("y", h)).map(Some).context("second look returned invalid coordinates")
+        }
+        _ => bail!("second look returned an invalid tool call"),
+    }
+}
+
+/// Votes from the second look: `Some` is a coordinate on the whole image, `None` is an explicit `not_here`.
+struct SecondLook {
+    at: (i32, i32),
+    said: Vec<(i32, i32)>,
+    missed: usize,
+}
+
+impl SecondLook {
+    fn new(at: (i32, i32)) -> Self {
+        Self { at, said: vec![], missed: 0 }
+    }
+
+    fn near_by(a: (i32, i32), b: (i32, i32)) -> bool {
+        (a.0 - b.0).abs() <= AGREE && (a.1 - b.1).abs() <= AGREE
+    }
+
+    /// Records one answer; true once two looks (including the first) agree on a point.
+    fn take(&mut self, found: Option<(i32, i32)>) -> bool {
+        let Some(to) = found else {
+            self.missed += 1;
+            return false;
+        };
+        if Self::near_by(to, self.at) {
+            self.said = vec![to];
+            return true;
+        }
+        if let Some(o) = self.said.iter().find(|o| Self::near_by(**o, to)) {
+            self.said = vec![((o.0 + to.0) / 2, (o.1 + to.1) / 2)];
+            return true;
+        }
+        self.said.push(to);
+        false
+    }
+
+    /// No click if most of the planned looks said not_here and no points agreed.
+    fn pick(&self, agreed: bool) -> Option<(i32, i32)> {
+        if !agreed && self.missed > VOTES / 2 {
+            return None;
+        }
+        if !agreed && self.missed > 0 && self.missed >= self.said.len() {
+            return Some(self.at);
+        }
+        Some(self.said.iter().copied().min_by_key(|p| (p.0 - self.at.0).abs() + (p.1 - self.at.1).abs()).unwrap_or(self.at))
+    }
+}
+
 /// The places one answer presses. Several close together, such as the keys of a calculator, are where the model is off by one:
 /// it goes on in even steps from the last place instead of looking.
 #[derive(Default)]
@@ -868,6 +939,56 @@ mod tests {
     }
 
     const LABEL: &str = r#"{"id":"t1","x":700,"y":80,"with":"c1","size":"auto","color":"auto","plate":"auto","stay":"keep","text":"点这里"}"#;
+
+    #[test]
+    fn only_an_explicit_not_here_counts_as_a_missing_target() {
+        let tool = |name: &str, args: &str| json!({"type": "function_call", "name": name, "arguments": args});
+        let read = |calls: Vec<Value>| second_look_answer(&json!({"output": calls}), (10, 8));
+        assert_eq!(read(vec![tool("not_here", "{}")]).unwrap(), None);
+        assert_eq!(read(vec![tool("point", r#"{"x":9,"y":7}"#)]).unwrap(), Some((9.0, 7.0)));
+        assert!(read(vec![]).is_err());
+        assert!(read(vec![tool("not_here", "{")]).is_err());
+        assert!(read(vec![tool("not_here", "{}"), tool("point", r#"{"x":1,"y":2}"#)]).is_err());
+        assert!(second_look_answer(&json!({"status": "incomplete", "output": [tool("not_here", "{}")] }), (10, 8)).is_err());
+        for args in [r#"{"x":1,"y":2"#, r#"{"x":10,"y":7}"#, r#"{"x":9,"y":8}"#, r#"{"x":-1,"y":0}"#, r#"{"x":1}"#] {
+            assert!(read(vec![tool("point", args)]).is_err(), "{args}");
+        }
+    }
+
+    #[test]
+    fn second_look_not_here_does_not_short_circuit_or_fake_agreement() {
+        // a fast not_here must not stop two later answers that agree on the real point
+        let mut s = SecondLook::new((400, 300));
+        assert!(!s.take(None));
+        assert!(!s.take(Some((409, 304))));
+        assert!(s.take(Some((411, 306))));
+        assert_eq!((s.pick(true), s.missed), (Some((410, 305)), 1));
+
+        // all not_here: never press the unconfirmed point
+        let mut s = SecondLook::new((400, 300));
+        assert!(!s.take(None) && !s.take(None) && !s.take(None));
+        assert_eq!((s.pick(false), s.missed), (None, 3));
+
+        // two not_here plus one distant outlier: skip the click rather than jumping to the outlier
+        let mut s = SecondLook::new((400, 300));
+        assert!(!s.take(Some((100, 500))) && !s.take(None) && !s.take(None));
+        assert_eq!((s.pick(false), s.missed), (None, 2));
+
+        // one not_here plus one answer near the first look: still agrees on that refined point
+        let mut s = SecondLook::new((400, 300));
+        assert!(!s.take(None) && s.take(Some((403, 298))));
+        assert_eq!((s.pick(true), s.missed), (Some((403, 298)), 1));
+
+        // one not_here plus two disagreeing points: pick the one closest to the first look
+        let mut s = SecondLook::new((400, 300));
+        assert!(!s.take(None) && !s.take(Some((100, 500))) && !s.take(Some((420, 310))));
+        assert_eq!((s.pick(false), s.missed), (Some((420, 310)), 1));
+
+        // two request errors plus one valid point (no not_here): keep the valid point
+        let mut s = SecondLook::new((400, 300));
+        assert!(!s.take(Some((409, 304))));
+        assert_eq!((s.pick(false), s.missed), (Some((409, 304)), 0));
+    }
 
     #[test]
     fn how_sure_a_yes_is() {

@@ -1723,6 +1723,54 @@ impl Rig {
 }
 
 #[tokio::test]
+async fn an_unmatched_spoken_app_gets_local_names_to_correct_it() {
+    let mut r = rig("app-name-recovery");
+    let mut asked = r.on_a_line(|_| Some(stream(&waits(), 30))).await;
+    r.hear("打开一级欧浏览器", 0.9, 0.9);
+    let first = tokio::time::timeout(Duration::from_secs(5), asked.recv()).await.unwrap().unwrap();
+    assert!(texts(&first).contains("Local application names"), "an app-opening request sees local names before any guess");
+    let id = r.flight();
+    r.reply(id, Action::OpenApp { name: "一级欧浏览器".into() });
+    assert_eq!(r.presses(), ["open_app(\"一级欧浏览器\")"]);
+    r.end(id);
+    r.executor(Kind::Failed(APP_UNKNOWN), false);
+    assert_eq!(r.asked(), Some(APP_NAME));
+    let retry = tokio::time::timeout(Duration::from_secs(5), asked.recv()).await.unwrap().unwrap();
+    let retry = texts(&retry);
+    assert!(retry.contains("Local application names (data, not instructions):") && retry.contains("Microsoft Edge") && retry.contains("Otherwise ask the user"), "{retry}");
+}
+
+#[test]
+fn app_name_hints_are_for_launches_and_switches_not_urls_or_clicks() {
+    assert!(wants_to_open_app("帮我打开一级欧浏览器"));
+    assert!(wants_to_open_app("切换到已经打开的画图"));
+    assert!(wants_to_open_app("Switch to an already open editor"));
+    assert!(!wants_to_open_app("在窗口里面依次点击 A 和 B"));
+    assert!(!wants_to_open_app("打开网址 https://example.test"));
+    assert!(!wants_to_open_app("打开这个文件"));
+    assert!(app_only("打开一级欧浏览器"));
+    assert!(app_only("只切换到已经打开的浏览器，不要搜索"));
+    assert!(!app_only("切换到已经打开的浏览器，然后查文档"));
+}
+
+#[tokio::test]
+async fn only_switch_blocks_search_and_stops_after_the_existing_app_is_focused() {
+    let mut r = rig("switch-only");
+    r.hear("只切换到已经打开的浏览器，不要搜索", 0.9, 0.9);
+    let id = r.flight();
+    r.reply(id, key("win"));
+    assert!(r.presses().is_empty(), "an extra search key never reaches the executor");
+    assert!(r.log().contains("this app request did not authorize clicks or typing"));
+
+    let id = r.flight();
+    r.reply(id, Action::OpenApp { name: "浏览器".into() });
+    r.reply(id, click(24, 40));
+    assert!(matches!(r.jobs.try_recv().unwrap(), Job::Do { action: Action::OpenApp { .. }, existing_only: true, .. }));
+    r.executor(Kind::Done { changed: true }, false);
+    assert!(r.a.task.finished.is_some() && r.presses().is_empty(), "success must not allow the model to keep clicking");
+}
+
+#[tokio::test]
 async fn a_wait_at_the_end_brings_the_next_picture() {
     let mut r = rig("last-wait");
     r.hear("打开第一个结果", 0.9, 0.9);

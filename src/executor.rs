@@ -1,7 +1,7 @@
 //! Carries out one action at a time on its own thread: human-like pointer path, last-moment checks, instant abort.
 //! The path is walked by our own pointer. The user's pointer is borrowed only for the click itself and then put back.
 use crate::action::Action;
-use crate::input::{InputSink, Button};
+use crate::input::{AppTarget, InputSink, Button};
 use crate::config::Speed;
 use crate::frame::{Drift, Frame, FrameStore, Rect, Settle};
 use crate::annotate::Watch;
@@ -73,6 +73,10 @@ const LOOK_AGAIN: Why = ("needs a fresh look", "需要新截图");
 const REFUSED: Why = ("Windows refused the input", "Windows 拒绝了输入");
 const NO_START: Why = ("the start menu did not open", "开始菜单未打开");
 const NO_NAME: Why = ("the name did not show up in the start menu", "开始菜单中没有该程序");
+pub const APP_UNKNOWN: Why = ("no unique local application matched that name; do not search the web or retry the same name", "未能唯一匹配本机应用，未搜索或打开");
+pub const SWITCH_DENIED: Why = ("already open, but Windows could not switch to it; do not open another instance", "应用已打开，但 Windows 未能切换到该窗口");
+pub const APP_NOT_RUNNING: Why = ("the matched app has no reusable window; starting it was not requested", "没有找到可复用的窗口，未新开应用");
+const LAUNCH_DENIED: Why = ("Windows could not open the registered application", "Windows 未能打开该应用");
 const FORBIDDEN: Why = ("this key combination is not allowed", "不允许的组合键");
 const NOTHING_OPENED: Why = ("nothing opened after this key", "按键没有打开窗口");
 const NOT_IN_FRONT: Why = ("no window of it came to the front in time, so the steps that belong into it were not begun", "窗口未切换到前台");
@@ -103,7 +107,7 @@ pub enum Job {
     /// Start moving; the click itself follows in `Do` with the same point.
     Aim { gen_: u64, x: i32, y: i32, basis: Basis },
     /// `follows`: right after another step of the same answer.
-    Do { gen_: u64, step: usize, action: Action, basis: Basis, follows: bool },
+    Do { gen_: u64, step: usize, action: Action, basis: Basis, follows: bool, existing_only: bool },
 }
 
 /// What the agent has in store after the step being done, from the same answer of the model. It may turn up while that step still waits
@@ -329,7 +333,7 @@ impl Executor {
                     let r = self.check(&basis, None).and_then(|_| self.travel(gen_, x, y));
                     self.aimed = Some((gen_, x, y, r, t));
                 }
-                Job::Do { gen_, step, action, basis, follows } => {
+                Job::Do { gen_, step, action, basis, follows, existing_only } => {
                     let mut started = None;
                     (self.hurried, self.rested, self.drifted, self.follows) = (false, false, false, follows);
                     if self.grip.gen_ != gen_ {
@@ -337,7 +341,7 @@ impl Executor {
                     }
                     self.grip.gen_ = gen_;
                     self.grip.drew &= follows && matches!(action, Action::Move { .. });
-                    let kind = match self.act(gen_, &action, &basis, &mut started) {
+                    let kind = match self.act(gen_, &action, &basis, &mut started, existing_only) {
                         Ok(changed) => Kind::Done { changed },
                         Err(k) => k,
                     };
@@ -681,7 +685,7 @@ impl Executor {
     }
 
     /// Carry out one step and wait for the screen to react. Returns whether it did.
-    fn act(&mut self, gen_: u64, a: &Action, basis: &Basis, started: &mut Option<Instant>) -> Result<bool, Kind> {
+    fn act(&mut self, gen_: u64, a: &Action, basis: &Basis, started: &mut Option<Instant>, existing_only: bool) -> Result<bool, Kind> {
         let one_line = |s: &str| s.replace(['\n', '\r', '\t'], " ").trim().to_string();
         let key = |k: &str| Action::Hotkey { keys: k.into() };
         if !self.grip.keys.is_empty() && matches!(a, Action::OpenApp { .. } | Action::Type { .. }) {
@@ -708,18 +712,13 @@ impl Executor {
                 Ok(before.zip(self.store.latest()).is_some_and(|(b, now)| self.store.differs(&b, &now, from)))
             }
             Action::OpenApp { name } => {
-                let front = self.body.foreground();
-                if self.body.activate_existing_app(name) || self.body.open_default_browser(name) {
-                    self.live(gen_)?;
-                    let changed = self.store.settle(self.last_press, self.settle, || self.generation.load(Ordering::Relaxed) != gen_);
-                    return Ok(changed);
+                self.live(gen_)?;
+                let target = self.body.app_target(name);
+                if existing_only && !matches!(target, AppTarget::Window(_) | AppTarget::Unknown) { return Err(Kind::Failed(APP_NOT_RUNNING)); }
+                if target != AppTarget::Simulated {
+                    return self.open_native_app(gen_, &target, basis, started);
                 }
-                let installed_name = if self.practice { name.clone() } else {
-                    match self.body.installed_program(name) {
-                        Ok(Some(installed)) => installed,
-                        Ok(None) | Err(()) => name.clone(),
-                    }
-                };
+                let front = self.body.foreground();
                 // win would close a start menu that is still open, for example after a correction; its search text is replaced instead
                 if self.body.start_menu_open() {
                     self.single(gen_, &key("ctrl+a"), Some(basis), started)?;
@@ -731,7 +730,7 @@ impl Executor {
                 let normal = self.settle;
                 self.settle.quiet = normal.quiet.max(Duration::from_millis(200));
                 self.search = true;
-                let typed = self.single(gen_, &Action::Type { text: one_line(&installed_name) }, None, started);
+                let typed = self.single(gen_, &Action::Type { text: one_line(name) }, None, started);
                 (self.settle, self.search) = (normal, false);
                 let typed = typed?;
                 self.live(gen_)?;
@@ -756,6 +755,32 @@ impl Executor {
             // what comes after scrolling is compared with the picture, so that has to have come to rest
             _ => self.press_and_release(gen_, a, Some(basis), started, !matches!(a, Action::Scroll { .. })),
         }
+    }
+
+    fn open_native_app(&mut self, gen_: u64, target: &AppTarget, basis: &Basis, started: &mut Option<Instant>) -> Result<bool, Kind> {
+        self.live(gen_)?;
+        self.check(basis, None)?;
+        if *target == AppTarget::Unknown { return Err(Kind::Failed(APP_UNKNOWN)); }
+        if self.body.target_in_front(target) { return Ok(false); }
+        if self.grip.button.is_some() || self.body.buttons_held() { return Err(Kind::Failed(BUTTON_DOWN)); }
+        if self.body.modifiers_held() { return Err(Kind::Stale(KEY_HELD)); }
+        self.give_back();
+        self.live(gen_)?;
+        let before = self.store.latest();
+        let from = Instant::now();
+        self.last_press = from;
+        started.get_or_insert(from);
+        let existing = matches!(target, AppTarget::Window(_));
+        let denied = if existing { SWITCH_DENIED } else { LAUNCH_DENIED };
+        if !self.body.open_target(target) { return Err(Kind::Failed(denied)); }
+        let deadline = from + if existing { APPEARS.min(Duration::from_millis(1000)) } else { APPEARS };
+        if !self.pass_until(gen_, deadline, |me| me.body.target_in_front(target))? {
+            return Err(Kind::Failed(if existing { SWITCH_DENIED } else { NOT_IN_FRONT }));
+        }
+        self.rest(gen_, from, self.settle)?;
+        self.live(gen_)?;
+        if !self.body.target_in_front(target) { return Err(Kind::Failed(NOT_IN_FRONT)); }
+        Ok(before.zip(self.store.latest()).is_some_and(|(b, now)| self.store.differs(&b, &now, from)))
     }
 
     /// Windows and pages take a moment to appear; a longer wait here saves a useless look at the old screen.
@@ -979,6 +1004,7 @@ mod tests {
     #[derive(Default)]
     struct Shared {
         events: Mutex<Vec<String>>,
+        app: Mutex<Option<AppTarget>>,
         fg: AtomicU64,
         refuse: AtomicBool,
         start: AtomicBool,
@@ -1034,6 +1060,22 @@ mod tests {
         }
         fn start_menu_open(&self) -> bool {
             self.s.start.load(Ordering::Relaxed)
+        }
+        fn app_target(&self, _: &str) -> AppTarget {
+            self.s.app.lock().unwrap().clone().unwrap_or(AppTarget::Simulated)
+        }
+        fn open_target(&mut self, target: &AppTarget) -> bool {
+            match target {
+                AppTarget::Window(id) => {
+                    if !self.log("focus existing".into()) { return false; }
+                    self.s.fg.store(*id, Ordering::Relaxed);
+                    true
+                }
+                _ => self.log("launch registered".into()),
+            }
+        }
+        fn target_in_front(&self, target: &AppTarget) -> bool {
+            matches!(target, AppTarget::Window(id) if self.foreground() == *id)
         }
         fn out_of_reach(&self) -> bool {
             self.s.admin.load(Ordering::Relaxed)
@@ -1119,7 +1161,7 @@ mod tests {
             self.outcome(action).kind
         }
         fn outcome(&self, action: Action) -> Outcome {
-            self.tx.send(Job::Do { gen_: 1, step: 0, action, basis: self.basis.clone(), follows: false }).unwrap();
+            self.tx.send(Job::Do { gen_: 1, step: 0, action, basis: self.basis.clone(), follows: false, existing_only: false }).unwrap();
             self.rx.recv_timeout(Duration::from_secs(3)).unwrap()
         }
         /// A picture like the first one with a small dark patch, once the body has done something.
@@ -1149,7 +1191,7 @@ mod tests {
             assert_eq!(r.go(a), FINE);
         }
         r.events();
-        r.tx.send(Job::Do { gen_: 1, step: 0, action: Action::Pause { ms: 10_000 }, basis: r.basis.clone(), follows: true }).unwrap();
+        r.tx.send(Job::Do { gen_: 1, step: 0, action: Action::Pause { ms: 10_000 }, basis: r.basis.clone(), follows: true, existing_only: false }).unwrap();
         r.next.set(Some(&Action::Click { x: 9, y: 9 }), false);
         nap(100);
         let (s, t, tx) = (r.s.clone(), Instant::now(), r.tx);
@@ -1181,7 +1223,7 @@ mod tests {
     #[test]
     fn a_pause_counts_from_the_step_before_and_can_be_cut_short() {
         let r = rig(Speed::Fast);
-        let then = |action| r.tx.send(Job::Do { gen_: 1, step: 0, action, basis: r.basis.clone(), follows: true }).unwrap();
+        let then = |action| r.tx.send(Job::Do { gen_: 1, step: 0, action, basis: r.basis.clone(), follows: true, existing_only: false }).unwrap();
         let done = || r.rx.recv_timeout(Duration::from_secs(3)).unwrap();
         r.next.set(Some(&Action::Pause { ms: 300 }), false);
         let (_, t) = (r.outcome(Action::Click { x: 400, y: 300 }), Instant::now());
@@ -1201,7 +1243,7 @@ mod tests {
         /// The next step of the same answer; how long it took, and whether it went by the screen.
         fn then(&self, action: Action) -> (Kind, bool, u128) {
             let t = Instant::now();
-            self.tx.send(Job::Do { gen_: 1, step: 0, action, basis: self.basis.clone(), follows: true }).unwrap();
+            self.tx.send(Job::Do { gen_: 1, step: 0, action, basis: self.basis.clone(), follows: true, existing_only: false }).unwrap();
             let o = self.rx.recv_timeout(Duration::from_secs(4)).unwrap();
             (o.kind, o.rested, t.elapsed().as_millis())
         }
@@ -1271,9 +1313,45 @@ mod tests {
         r.go(Action::Click { x: 400, y: 300 });
         let (kind, _, took) = r.then(wait());
         assert!(kind == Kind::Done { changed: false } && (1300..1800).contains(&took), "nothing comes at all: {took}");
-        r.tx.send(Job::Do { gen_: 1, step: 0, action: wait(), basis: r.basis.clone(), follows: true }).unwrap();
+        r.tx.send(Job::Do { gen_: 1, step: 0, action: wait(), basis: r.basis.clone(), follows: true, existing_only: false }).unwrap();
         r.gen_.store(2, Ordering::Relaxed);
         assert_eq!(r.rx.recv_timeout(Duration::from_millis(500)).unwrap().kind, Kind::Aborted { typed: 0 }, "the user has something else in mind");
+    }
+
+    #[test]
+    fn apps_do_not_search_when_unknown_or_relaunch_when_switching_fails() {
+        let open = || Action::OpenApp { name: "app".into() };
+        let r = rig(Speed::Fast);
+        *r.s.app.lock().unwrap() = Some(AppTarget::Unknown);
+        assert_eq!(r.go(open()), Kind::Failed(APP_UNKNOWN));
+        assert!(r.events().is_empty(), "no Start, Enter, or browser search");
+
+        *r.s.app.lock().unwrap() = Some(AppTarget::Window(5));
+        r.s.refuse.store(true, Ordering::Relaxed);
+        assert_eq!(r.go(open()), Kind::Failed(SWITCH_DENIED));
+        assert_eq!(r.events(), ["focus existing"]);
+
+        r.s.refuse.store(false, Ordering::Relaxed);
+        assert!(matches!(r.go(open()), Kind::Done { .. }));
+        assert_eq!(r.s.fg.load(Ordering::Relaxed), 5);
+        assert_eq!(r.events(), ["focus existing"]);
+        let mut next = r.basis.clone();
+        next.foreground = 5;
+        r.tx.send(Job::Do { gen_: 1, step: 1, action: open(), basis: next, follows: false, existing_only: true }).unwrap();
+        assert_eq!(r.rx.recv_timeout(Duration::from_secs(3)).unwrap().kind, Kind::Done { changed: false });
+        assert!(r.events().is_empty(), "the right window is already in front");
+    }
+
+    #[test]
+    fn native_app_launch_requires_its_foreground_window_before_typing() {
+        let r = rig(Speed::Fast);
+        *r.s.app.lock().unwrap() = Some(AppTarget::DefaultBrowser("system default".into()));
+        r.next.set(Some(&Action::Type { text: "private".into() }), false);
+        r.tx.send(Job::Do { gen_: 1, step: 1, action: Action::OpenApp { name: "browser".into() }, basis: r.basis.clone(), follows: false, existing_only: true }).unwrap();
+        assert_eq!(r.rx.recv_timeout(Duration::from_secs(3)).unwrap().kind, Kind::Failed(APP_NOT_RUNNING));
+        assert!(r.events().is_empty(), "switching to an app that is not running must not launch it");
+        assert_eq!(r.go(Action::OpenApp { name: "browser".into() }), Kind::Failed(NOT_IN_FRONT));
+        assert_eq!(r.events(), ["launch registered"]);
     }
 
     #[test]
@@ -1325,7 +1403,7 @@ mod tests {
         let t = Arc::new(Mutex::new(None));
         let t2 = t.clone();
         *r.s.meanwhile.lock().unwrap() = Some(Box::new(move || *t2.lock().unwrap() = Some(Instant::now())));
-        r.tx.send(Job::Do { gen_: 1, step: 0, action: Action::Click { x: 400, y: 300 }, basis: r.basis.clone(), follows: false }).unwrap();
+        r.tx.send(Job::Do { gen_: 1, step: 0, action: Action::Click { x: 400, y: 300 }, basis: r.basis.clone(), follows: false, existing_only: false }).unwrap();
         while r.s.events.lock().unwrap().len() < 4 {
             nap(1);
         }
@@ -1372,7 +1450,7 @@ mod tests {
         assert_eq!(r.events(), ["to 400,300", "Left down", "Left up", "to 30,40"]);
         // the user clicks while we scroll
         let r = rig(Speed::Fast);
-        r.tx.send(Job::Do { gen_: 1, step: 0, action: Action::Scroll { x: 9, y: 9, down: true, notches: 30 }, basis: r.basis.clone(), follows: false }).unwrap();
+        r.tx.send(Job::Do { gen_: 1, step: 0, action: Action::Scroll { x: 9, y: 9, down: true, notches: 30 }, basis: r.basis.clone(), follows: false, existing_only: false }).unwrap();
         while r.s.events.lock().unwrap().len() < 3 {
             nap(1);
         }
@@ -1494,7 +1572,7 @@ mod tests {
     #[test]
     fn takeover_stops_before_the_click() {
         let r = rig(Speed::Slow);
-        r.tx.send(Job::Do { gen_: 1, step: 0, action: Action::Click { x: 700, y: 500 }, basis: r.basis.clone(), follows: false }).unwrap();
+        r.tx.send(Job::Do { gen_: 1, step: 0, action: Action::Click { x: 700, y: 500 }, basis: r.basis.clone(), follows: false, existing_only: false }).unwrap();
         std::thread::sleep(Duration::from_millis(80));
         let t = Instant::now();
         r.gen_.store(2, Ordering::Relaxed);
@@ -1506,7 +1584,7 @@ mod tests {
     #[test]
     fn typing_can_be_interrupted() {
         let r = rig(Speed::Fast);
-        r.tx.send(Job::Do { gen_: 1, step: 0, action: Action::Type { text: "a".repeat(400) }, basis: r.basis.clone(), follows: false }).unwrap();
+        r.tx.send(Job::Do { gen_: 1, step: 0, action: Action::Type { text: "a".repeat(400) }, basis: r.basis.clone(), follows: false, existing_only: false }).unwrap();
         std::thread::sleep(Duration::from_millis(100));
         r.gen_.store(2, Ordering::Relaxed);
         let Kind::Aborted { typed } = r.rx.recv().unwrap().kind else { panic!() };
@@ -1723,7 +1801,7 @@ mod tests {
             r.go(a);
         }
         r.next.set(Some(&to(500, 500)), false);
-        r.tx.send(Job::Do { gen_: 1, step: 0, action: to(400, 400), basis: r.basis.clone(), follows: true }).unwrap();
+        r.tx.send(Job::Do { gen_: 1, step: 0, action: to(400, 400), basis: r.basis.clone(), follows: true, existing_only: false }).unwrap();
         nap(40);
         r.gen_.store(2, Ordering::Relaxed);
         let t = Instant::now();
