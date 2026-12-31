@@ -1,0 +1,35 @@
+src/accounts.rs
+  s_0adc2898f52277::t_450fe4f5a9e20e 247-252,301-318,326-328,330-333
+  s_0adc2898f52277::t_60b5036e23d296 319,322,325,329,357,363,365,396,416,503-529
+  s_0adc2898f52277::t_f2777c985ebeec 320-321,323-324,334,530
+  s_0adc2898f52277::t_843eb71fdaa055 531
+src/config.rs
+  s_0adc2898f52277::t_f011b1716aab25 151-152,388,406-409,428-429,434-435
+src/chatgpt.rs
+  s_0adc2898f52277::t_56a6a1ad9a4dcb 370-382,851-852
+src/compatible.rs
+  s_0adc2898f52277::t_bfdb05aeaba9e5 97,99-113,115-121
+  s_0adc2898f52277::t_60b5036e23d296 252-272
+assets/settings.html
+  s_0adc2898f52277::t_86a5485c2d5c92 343,365,367,371,380-394,406,415,427,438-442,445-449,452-453,628,692,699,746-753,763
+src/settings_window.rs
+  s_0adc2898f52277::t_f2777c985ebeec 418,421-427
+  s_0adc2898f52277::t_450fe4f5a9e20e 435-440
+  s_0adc2898f52277::t_f7cd085513bbf8 441
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e82da6b9d7f60641b660c54487775b25517aaeb5",
+  "prompts": {},
+  "sessions": {
+    "s_0adc2898f52277": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f4485-8e39-7e12-ba7d-bb05e1a1959b",
+        "model": "codex-proxy-codex/gpt-6.3-astra"
+      },
+      "human_author": "小赵小赵丶天天睡觉 <1614130632@qq.com>"
+    }
+  }
+}
