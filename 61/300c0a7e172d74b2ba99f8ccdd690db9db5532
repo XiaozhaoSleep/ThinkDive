@@ -1,0 +1,42 @@
+src/agent.rs
+  s_0adc2898f52277::t_7eaa8cafad334c 2648-2649,2652-2654
+  s_0adc2898f52277::t_c987096828bc2f 2650-2651
+src/accounts.rs
+  s_0adc2898f52277::t_d8f61c525a9c53 298-301
+  s_0adc2898f52277::t_d4525f80de66d7 472-473,478-479
+src/agent_tests.rs
+  s_0adc2898f52277::t_e84500423ff07b 1343-1360
+  s_0adc2898f52277::t_7489f1e967e4c5 1342
+src/compatible.rs
+  s_0adc2898f52277::t_90ff7366786f8a 273-275,301-304
+  s_0adc2898f52277::t_ad3ebe1e4b2ac3 4,67-97,234-242
+  s_0adc2898f52277::t_38aa6e290ebce0 246-272,276-300,305-306
+src/settings_window.rs
+  s_0adc2898f52277::t_c451c20a945f65 401,431-442,620
+assets/settings.html
+  s_0adc2898f52277::t_d3f5dd45b09d0d 363-365,394-401,403,407-409,728-732,762
+  s_0adc2898f52277::t_2f9b25346f5cc1 419
+src/vision.rs
+  s_0adc2898f52277::t_54534a32fa74f7 221-244
+src/trouble.rs
+  s_0adc2898f52277::t_d2c667040ffe33 15-18,51-69,92,101-109,124,160-174
+  s_0adc2898f52277::t_1d38f64d4effb6 175
+src/app.rs
+  s_0adc2898f52277::t_eb038f7da802be 289,300-302,307
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "61300c0a7e172d74b2ba99f8ccdd690db9db5532",
+  "prompts": {},
+  "sessions": {
+    "s_0adc2898f52277": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f4485-8e39-7e12-ba7d-bb05e1a1959b",
+        "model": "codex-proxy-codex/gpt-6.3-astra"
+      },
+      "human_author": "小赵小赵丶天天睡觉 <1614130632@qq.com>"
+    }
+  }
+}
