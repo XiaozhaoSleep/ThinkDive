@@ -1,0 +1,59 @@
+src/pointer_lease.rs
+  s_0adc2898f52277::t_fdfda03f015f91 20,38,53,89-96
+  s_0adc2898f52277::t_77d2d29042d0b5 97-98
+src/input.rs
+  s_0adc2898f52277::t_778501b6756c62 19,304,306
+  s_0adc2898f52277::t_4438d7ec06b838 48,303,305,307-308
+src/type_box.rs
+  s_0adc2898f52277::t_4fa04627107ecc 18
+  s_0adc2898f52277::t_5f841da46a0f03 20
+  s_0adc2898f52277::t_4e54716745f186 1,4,19,100,103-108,286,288
+assets/settings.html
+  s_0adc2898f52277::t_999893eddb172e 622
+  h_b0fd95896b2aae 203,212,470,621
+defaults/prompts/deepseek/tools.toml
+  h_b0fd95896b2aae 7,35
+src/accounts.rs
+  h_b0fd95896b2aae 175,244
+src/main.rs
+  s_0adc2898f52277::t_4029e5176d3df3 421
+  s_0adc2898f52277::t_532af20dd128e9 459
+src/ball.rs
+  s_0adc2898f52277::t_de935071f622ea 587-588,610-611,1307-1312,1410-1411,1674,1679-1686,1907
+  s_0adc2898f52277::t_7e744e164b2418 781-783,799-801,824-832,884,1900-1903
+  s_0adc2898f52277::t_13cb5f4ec61e9a 747-748,769,810,885,942-943,1144,1146,1887-1899
+  s_0adc2898f52277::t_0d2956378f5f25 1904-1906
+src/executor.rs
+  s_0adc2898f52277::t_56474603ac00e9 2,72,241,509,548,550,619,621-627,633,643-644,648-649,667-677,681,689,691,703,966-967,969
+  s_0adc2898f52277::t_13a6dc9fc8b33a 705,963,968,1043,1067-1069,1155-1160,1163,1179,1727-1766,1805
+  s_0adc2898f52277::t_221fa8513dc7ab 704,913
+defaults/prompts/deepseek/system.md
+  h_b0fd95896b2aae 170-173
+Cargo.lock
+  s_0adc2898f52277::t_beba6fddfeaa95 2987-3018
+src/agent_tests.rs
+  s_0adc2898f52277::t_9894262ff5aa30 2350
+src/config.rs
+  s_0adc2898f52277::t_6ec89cc731d4ab 100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "34c7c17b0812f4af359897fc90ec92b7a0cd82df",
+  "prompts": {},
+  "humans": {
+    "h_b0fd95896b2aae": {
+      "author": "小赵小赵丶天天睡觉 <1614130632@qq.com>"
+    }
+  },
+  "sessions": {
+    "s_0adc2898f52277": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f4485-8e39-7e12-ba7d-bb05e1a1959b",
+        "model": "codex-proxy-codex/gpt-6.3-astra"
+      },
+      "human_author": "小赵小赵丶天天睡觉 <1614130632@qq.com>"
+    }
+  }
+}
