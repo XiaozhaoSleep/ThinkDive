@@ -2645,6 +2645,13 @@ impl Agent {
             ModelEv::Failed(err) => {
                 self.log.ev("ask_failed", json!({"id": id, "ms": ms, "error": err}));
                 say!("模型请求失败：{err}");
+                // End the task before a pending retry, a display change or a late twin can restart it.
+                if self.cfg.provider.compatible() && let Some(problem) = Trouble::gateway(&err) {
+                    self.stop_task(&problem.text());
+                    self.tidy.0 = 0;
+                    self.trouble(problem);
+                    return;
+                }
                 let (quick, looks, lined) = self.flights.remove(&id).map_or((false, false, false), |f| (f.quick, f.looks(), f.linked));
                 if lined {
                     // what is still there of the conversation is not certain, so the next question tells everything again

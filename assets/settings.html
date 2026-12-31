@@ -360,8 +360,9 @@ function notice(kind,message) {
   if(!line) return;
   line.dataset.kind=kind; line.textContent=message;
   const button=document.getElementById("discover");
-  button.disabled=kind==="busy";
-  button.textContent=button.disabled?tr("识别中…","Finding…"):tr("识别模型","Detect");
+  button.disabled=kind==="busy" || kind==="checking";
+  button.textContent=kind==="busy"?tr("识别中…","Finding…"):tr("识别模型","Detect");
+  document.getElementById("apply").disabled=kind==="checking";
 }
 function discover() {
   notice("busy",tr("正在读取模型列表…","Reading available models…"));
@@ -390,15 +391,22 @@ function profilePanel() {
   const url=input("endpoint","url",d.url,saved.default,v=>{
     model.value=d.model=""; d.url=v; key.value=d.key=""; key.placeholder=placeholder(); reset();
   });
-  const wire=el("select",{id:"wire",onchange:e=>d.chat=e.target.value==="chat"},["chat","responses"].map(id=>el("option",{value:id,selected:(id==="chat")===d.chat},id==="chat"?"Chat Completions":"Responses")));
-  const model=input("modelId","text",d.model,tr("选择或输入模型 ID","Select or enter model ID"),v=>{d.model=v;models.value=v});
-  const models=el("select",{id:"models",onchange:e=>{model.value=d.model=e.target.value;if(!d.model) model.focus()}});
-  const detect=el("button",{id:"discover",class:"outline",disabled:d.kind==="busy",onclick:discover},d.kind==="busy"?tr("识别中…","Finding…"):tr("识别模型","Detect"));
+  const edited=()=>{
+    if (d.kind==="checking") d.seq=++sequence;
+    if (d.kind!=="busy") notice("","");
+  };
+  const wire=el("select",{id:"wire",onchange:e=>{d.chat=e.target.value==="chat";edited()}},["chat","responses"].map(id=>el("option",{value:id,selected:(id==="chat")===d.chat},id==="chat"?"Chat Completions":"Responses")));
+  const model=input("modelId","text",d.model,tr("选择或输入模型 ID","Select or enter model ID"),v=>{d.model=v;models.value=v;edited()});
+  const models=el("select",{id:"models",onchange:e=>{model.value=d.model=e.target.value;edited();if(!d.model) model.focus()}});
+  const detect=el("button",{id:"discover",class:"outline",disabled:d.kind==="busy"||d.kind==="checking",onclick:discover},d.kind==="busy"?tr("识别中…","Finding…"):tr("识别模型","Detect"));
   const save=()=>{
+    if (d.kind==="checking") return;
     if (!d.model.trim()) { model.focus();return notice("error",tr("请先选择或输入模型 ID","Choose a model first")); }
     if (q && !saved.saved && !d.key.trim()) {key.focus();return notice("error",tr("请填写百炼 API Key","Enter a DashScope API key"));}
     d.seq=++sequence;
-    tell("enable",connection());
+    if (q) return tell("enable",connection());
+    notice("checking",tr("正在验证模型和工具调用…","Checking model and tool calling…"));
+    tell("verifyGateway",{...connection(),seq:d.seq});
   };
   populate(models,d);
   return panel(
@@ -408,7 +416,7 @@ function profilePanel() {
     el("div",{class:"pair"},field("secret",q?tr("百炼 API Key · 北京地域","DashScope API Key · Beijing"):"API Key",key),!q && field("wire",tr("接口协议","Protocol"),wire,null,"wire")),
     el("div",{class:"pair"},field("models",tr("可选模型","Available models"),models),field("modelId",tr("模型 ID","Model ID"),model),detect),
     el("div",{id:"notice",class:"hint","data-kind":d.kind,role:"status","aria-live":"polite"},d.info),
-    el("div",{class:"actions"},el("p",{},tr("桌面操作需要支持看图和工具调用的模型。语音转写需单独配置。","Choose a vision model with tools. Speech uses a separate key.")),go(tr("保存并使用","Save & use"),save,{id:"apply"})));
+    el("div",{class:"actions"},el("p",{},q?tr("桌面操作需要支持看图和工具调用的模型。语音转写需单独配置。","Choose a vision model with tools. Speech uses a separate key."):tr("请选择支持看图的模型。保存时会验证一次工具调用，可能计费，不发送屏幕内容。","Choose a vision model. Saving runs one potentially billable tool check without screen content.")),go(tr("保存并使用","Save & use"),save,{id:"apply",disabled:d.kind==="checking"})));
 }
 function populate(list,d) {
   list.replaceChildren(new Option(tr("手动输入","Manual ID"),""),...d.ids.map(id=>new Option(id,id)));
@@ -717,6 +725,11 @@ function level(v) {
 // --- what the program says ---
 
 const SAYS = {
+  gatewayChecked(m) {
+    if (!draft || view.page!=="home" || view.look!=="gateway" || draft.kind!=="checking" || m.seq!==draft.seq) return;
+    if (m.error) return notice("error",m.error+tr("，未切换模型。",". Model unchanged."));
+    tell("enable",connection());
+  },
   models(m) {
     if(!draft || m.seq!==draft.seq || view.page!=="home") return;
     if(m.error) return notice("error",m.error);
@@ -746,7 +759,7 @@ const SAYS = {
       if(view.setup) return leave();
       view.look=state.use;
       selectSource(state.use,state.profile,false);
-      return notice("ok",tr("已保存并切换 · 尚未验证推理","Saved and active · inference not tested"));
+      return notice("ok",state.use==="gateway"?tr("工具调用验证通过，已切换模型。","Tool check passed. Model activated."):tr("已保存并切换 · 尚未验证推理","Saved and active · inference not tested"));
     }
     if (m.who === "plan") return move({ page: "linked" });
     if (view.page !== "key") return draw();

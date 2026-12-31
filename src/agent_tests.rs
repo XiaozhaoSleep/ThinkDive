@@ -1340,6 +1340,25 @@ async fn the_question_before_a_risky_step_waits_as_long_as_it_takes() {
 }
 
 #[tokio::test]
+async fn permanent_gateway_errors_stop_retries_and_discard_late_actions() {
+    for (name, error) in [("no-model", "HTTP 404 Not Found: model_not_found"), ("no-quota", "HTTP 429: insufficient_quota")] {
+        let mut r = rig(name);
+        r.a.cfg.provider.name = "td_magpie".into();
+        r.a.cfg.provider.twice = true;
+        r.hear("点一下确定", 0.9, 0.9);
+        let id = r.flight();
+        let late = r.a.flights.keys().copied().collect::<Vec<_>>();
+        r.a.task.again = Some(Instant::now());
+        r.a.on_model(id, (0, 0), ModelEv::Failed(error.into()));
+        assert!(r.a.troubled && r.a.flights.is_empty() && r.a.task.again.is_none());
+        for old in late { r.reply(old, Action::Click { x: 40, y: 50 }); }
+        r.a.on_display(1);
+        r.a.on_tick();
+        assert!(r.presses().is_empty() && r.asked().is_none());
+    }
+}
+
+#[tokio::test]
 async fn what_cannot_be_reached_is_tried_again_later() {
     let mut r = rig("again");
     r.hear("点一下确定", 0.9, 0.9);

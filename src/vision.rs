@@ -218,6 +218,30 @@ impl Pieces {
     }
 }
 
+/// Read the same event stream as a desktop task, but never dispatch any calls.
+pub(crate) async fn check_gateway_reply(response: reqwest::Response) -> Result<()> {
+    let mut pieces = Pieces::Http { buf: vec![], stream: Box::pin(response.bytes_stream()) };
+    while let Some(event) = pieces.next().await? {
+        match event["type"].as_str() {
+            Some("response.completed") => {
+                let called = event["response"]["output"].as_array().is_some_and(|items| {
+                    items.iter().any(|i| i["type"] == "function_call" && i["name"] == "check_connection")
+                });
+                anyhow::ensure!(called, "模型未返回测试工具调用，请检查模型和协议");
+                return Ok(());
+            }
+            Some("error" | "response.failed" | "response.incomplete") => {
+                if let Some(problem) = crate::trouble::Trouble::gateway(&event.to_string()) {
+                    bail!(problem.text());
+                }
+                bail!("网关推理失败，请检查模型和账号权限");
+            }
+            _ => {}
+        }
+    }
+    bail!("没有收到完整的模型回复，请检查接口协议")
+}
+
 struct Call {
     item: String,
     id: String,

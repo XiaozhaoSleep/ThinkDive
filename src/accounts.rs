@@ -295,6 +295,10 @@ impl Accounts {
         profile.models(profile.key(&self.config(), input)?).await
     }
 
+    pub async fn verify_gateway(&self, profile: &Profile, model: &str, input: &str, chat: bool) -> Result<()> {
+        profile.verify(model.trim(), chat, profile.key(&self.config(), input)?).await
+    }
+
     pub fn enable(&self, p: Profile, model: &str, key: &str, chat: bool) -> Result<()> {
         let model = model.trim();
         anyhow::ensure!(compatible::valid_model(model), "请选择或填写有效的模型 ID");
@@ -465,12 +469,14 @@ mod tests {
         let mics = ["麦克风阵列 (Realtek)", "耳机"].map(String::from);
         let rows = |s: &Value| s["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
         let s = a.state(&mics);
-        assert_eq!((rows(&s), &s["talk"]["mode"], &s["talk"]["name"]), (vec!["use".into(), "speed".into(), "pointer".into()], &json!("key"), &json!("F8")));
+        assert_eq!(rows(&s), ["use", "speed", "pointer", "sync_pointer"]);
+        assert_eq!((&s["talk"]["mode"], &s["talk"]["name"]), (&json!("key"), &json!("F8")));
         a.set("mic", "realtek").unwrap();
         a.set("use", "deepseek").unwrap();
         a.set("mode", "open").unwrap();
         let s = a.state(&mics);
-        assert_eq!((rows(&s).len(), &s["talk"]["mode"], &s["talk"]["mic"], &s["use"]), (2, &json!("open"), &json!(mics[0]), &json!("deepseek")), "DeepSeek has one speed");
+        assert_eq!(rows(&s), ["use", "pointer", "sync_pointer"], "DeepSeek has one speed");
+        assert_eq!((&s["talk"]["mode"], &s["talk"]["mic"], &s["use"]), (&json!("open"), &json!(mics[0]), &json!("deepseek")));
         // as it was delivered, but for who is used and the language
         a.set("lang", "en").unwrap();
         a.set("pointer", "slow").unwrap();

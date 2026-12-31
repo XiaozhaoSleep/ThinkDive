@@ -1,6 +1,7 @@
 //! OpenAI-compatible endpoints. Only user-configured profiles use this transport.
 use crate::config::{Config, Provider, at};
 use crate::key::{Key, Safe};
+use crate::trouble::Trouble;
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::{Client, Response, Url, header::HeaderValue};
 use serde_json::{Value, json};
@@ -61,6 +62,37 @@ impl Profile {
             Safe::usual().context("未找到用户目录")?.put(&self.key_env, input)?;
         }
         Ok(())
+    }
+
+    /// Only on explicit save. No screenshot, conversation, microphone or executable tool.
+    pub async fn verify(&self, model: &str, chat: bool, key: Option<Key>) -> Result<()> {
+        ensure!(valid_model(model), "请选择或填写有效的模型 ID");
+        let client = Client::builder().redirect(reqwest::redirect::Policy::none()).build()?;
+        let provider = Provider { name: self.name.clone(), url: self.url.clone(), chat, model: model.into(), ..Provider::default() };
+        let auth = key.map_or_else(|| HeaderValue::from_static("Bearer thinkdive-local-no-auth"), |k| k.bearer());
+        let body = json!({
+            "model": model, "stream": true, "tool_choice": "required",
+            "input": [{"role":"user", "content":"Call check_connection once with no arguments."}],
+            "tools": [{"type":"function", "name":"check_connection", "description":"Confirm connectivity.",
+                "parameters":{"type":"object", "properties":{}, "additionalProperties":false}}]
+        });
+        let check = async {
+            let r = post(&client, &provider, &auth, body.to_string().into()).await?;
+            let status = r.status();
+            if !status.is_success() {
+                let body = r.text().await.unwrap_or_default();
+                if let Some(problem) = Trouble::gateway(&format!("HTTP {status}: {body}")) {
+                    bail!(problem.text());
+                }
+                match status.as_u16() {
+                    401 | 403 => bail!("网关鉴权失败，请检查密钥和账号权限"),
+                    429 => bail!("网关暂时限流，请稍后重试"),
+                    _ => bail!("验证失败（HTTP {status}），请检查模型和接口协议"),
+                }
+            }
+            crate::vision::check_gateway_reply(r).await
+        };
+        tokio::time::timeout(Duration::from_secs(20), check).await.context("验证超时，请稍后重试")?
     }
 
     pub async fn models(&self, key: Option<Key>) -> Result<Vec<String>> {
@@ -199,7 +231,76 @@ pub async fn post(client: &Client, p: &Provider, auth: &HeaderValue, bytes: byte
         bail!("HTTP 499：请求已中断，请检查代理超时和上游连接。为避免重复操作，本次请求未自动重发。");
     }
     if !r.status().is_success() || !p.chat { return Ok(r); }
-    let result = completed(&r.json().await.context("未收到完整的 Chat Completions 回复，请核对网关协议")?, tools)?;
+    let reply: Value = r.json().await.context("未收到完整的 Chat Completions 回复，请核对网关协议")?;
+    if !reply["error"].is_null() {
+        let error = reply["error"].to_string();
+        if let Some(problem) = Trouble::gateway(&error) {
+            return Ok(http::Response::builder().status(if matches!(problem, Trouble::GatewayQuota(_)) { 429 } else { 404 }).body(error)?.into());
+        }
+        bail!("网关返回错误，请检查模型或接口协议");
+    }
+    let result = completed(&reply, tools)?;
     let payload = if stream { as_events(&result) } else { result.to_string() };
     Ok(http::Response::new(payload).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn probe(chat: bool, status: u16, reply: &str) -> Result<()> {
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let profile = Profile::new("magpie", &format!("http://{}", server.local_addr().unwrap())).unwrap();
+        let serve = async {
+            let (mut socket, _) = server.accept().await.unwrap();
+            let mut data = Vec::new();
+            let (head, body) = loop {
+                assert!(socket.read_buf(&mut data).await.unwrap() > 0);
+                let Some((head, body)) = std::str::from_utf8(&data).unwrap().split_once("\r\n\r\n") else { continue };
+                if let Ok(value) = serde_json::from_str::<Value>(body) { break (head, value); }
+            };
+            let endpoint = if chat { "chat/completions" } else { "responses" };
+            assert!(head.starts_with(&format!("POST /v1/{endpoint} ")));
+            assert!(!head.to_ascii_lowercase().contains("authorization:"));
+            assert_eq!(body["model"], "group/test");
+            assert_eq!(body["stream"], !chat);
+            assert_eq!(body["tools"].as_array().unwrap().len(), 1);
+            assert!(!body.to_string().contains("image"));
+            let http = format!("HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
+            socket.write_all(http.as_bytes()).await.unwrap();
+        };
+        let (result, _) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(profile.verify("group/test", chat, None), serve)
+        }).await.expect("probe must contact the local test gateway");
+        result
+    }
+
+    #[tokio::test]
+    async fn gateway_probe_requires_real_tool_output_in_both_protocols() {
+        let chat = json!({"choices":[{"message":{"tool_calls":[{"id":"test", "function":{"name":"check_connection", "arguments":"{}"}}]}}]});
+        probe(true, 200, &chat.to_string()).await.unwrap();
+        let event = json!({"type":"response.completed", "response":{"output":[{"type":"function_call", "name":"check_connection", "arguments":"{}"}]}});
+        probe(false, 200, &format!("data: {event}\n\n")).await.unwrap();
+        assert!(probe(true, 200, r#"{"choices":[{"message":{"content":"OK"}}]}"#).await.is_err());
+        assert!(probe(false, 200, "data: {\"type\":\"response.created\"}\n\n").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn gateway_probe_identifies_permanent_and_temporary_errors_without_echoing_server_text() {
+        for (status, body, problem) in [
+            (404, "model_not_found", Trouble::ModelUnavailable),
+            (404, "unknown path", Trouble::GatewayEndpoint),
+            (429, "insufficient_quota", Trouble::GatewayQuota(None)),
+        ] {
+            let err = probe(true, status, &format!("{body}: private data")).await.unwrap_err();
+            assert_eq!(err.to_string(), problem.text());
+        }
+        let err = probe(false, 429, "rate_limit_exceeded").await.unwrap_err();
+        assert!(err.to_string().contains("限流"));
+        let err = probe(true, 200, r#"{"error":{"code":"model_not_found"}}"#).await.unwrap_err();
+        assert_eq!(err.to_string(), Trouble::ModelUnavailable.text());
+        let err = probe(false, 200, "data: {\"type\":\"error\",\"code\":\"insufficient_quota\"}\n\n").await.unwrap_err();
+        assert_eq!(err.to_string(), Trouble::GatewayQuota(None).text());
+    }
 }

@@ -398,7 +398,7 @@ impl Window {
                 match self.app.accounts().set(s("id"), s("value")) {
                     Ok(()) => {
                         self.app.speak();
-                        self.app.changed(false);
+                        self.app.changed(matches!(s("id"), "use" | "gpt"));
                     }
                     Err(e) => complain(&format!("{e:#}")),
                 }
@@ -426,6 +426,18 @@ impl Window {
                         Ok(ids) => json!({"say":"models", "seq":seq, "ids":ids}),
                         Err(e) => json!({"say":"models", "seq":seq, "error":e.to_string()}),
                     }
+                });
+            }
+            "verifyGateway" => {
+                let profile = crate::compatible::Profile::new(s("id"), s("url"));
+                let (seq, key, model, chat) = (m["seq"].clone(), s("key").to_owned(), s("model").to_owned(), m["chat"] == true);
+                let all = self.app.accounts();
+                self.later(async move {
+                    let result = match profile {
+                        Ok(p) => all.verify_gateway(&p, &model, &key, chat).await,
+                        Err(e) => Err(e),
+                    };
+                    json!({"say":"gatewayChecked", "seq":seq, "error":result.err().map(|e| e.to_string())})
                 });
             }
             "enable" => {
@@ -605,7 +617,7 @@ fn connected(app: &App, mics: &[String], who: &str, first: bool) -> Value {
     if first {
         app.first_account();
     }
-    app.changed(false);
+    app.changed(true);
     json!({"say": "connected", "who": who, "state": state_of(app, mics)})
 }
 

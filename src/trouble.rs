@@ -12,6 +12,10 @@ pub enum Trouble {
     Money(Api),
     /// What the ChatGPT plan allows is used up.
     Used,
+    /// The gateway can list a model that no account in the group actually serves.
+    ModelUnavailable,
+    GatewayEndpoint,
+    GatewayQuota(Option<i64>),
     /// The ChatGPT account has to be connected anew.
     Login,
     /// Too many requests at once, or too much is asked of the service by everybody.
@@ -44,6 +48,25 @@ pub enum Cure {
 }
 
 impl Trouble {
+    /// Handles both a direct HTTP error and the escaped error in a streamed response.
+    pub fn gateway(error: &str) -> Option<Self> {
+        let low = error.to_ascii_lowercase();
+        let has = |patterns: &[&str]| patterns.iter().any(|s| low.contains(s));
+        if has(&["model_not_found", "model not served", "not supported by any configured account", "model not found"]) {
+            return Some(Self::ModelUnavailable);
+        }
+        if has(&["insufficient_quota", "usage_limit_reached", "usage_limit_exceeded", "usage limit has been reached"]) {
+            let reset = low.split_once("resets_at").and_then(|(_, tail)| {
+                let value = tail.split_once(':')?.1.trim_start_matches([' ', '\t', '"', '\\']);
+                let stamp = value.split(|c: char| !c.is_ascii_digit()).next()?.parse::<i64>().ok()?;
+                let seconds = if stamp >= 1_000_000_000_000 { stamp / 1000 } else { stamp };
+                chrono::DateTime::from_timestamp(seconds, 0).filter(|_| seconds > 0).map(|t| t.timestamp())
+            });
+            return Some(Self::GatewayQuota(reset));
+        }
+        has(&["http 404 ", "http 404:", "http 405 "]).then_some(Self::GatewayEndpoint)
+    }
+
     /// What stands behind the text of an error. `api`: whose service was asked. None: it is something else.
     pub fn of(error: &str, api: Api) -> Option<Self> {
         let low = error.to_lowercase();
@@ -66,7 +89,7 @@ impl Trouble {
 
     /// Asking again does not help: the user has to do something first.
     pub fn lasts(self) -> bool {
-        matches!(self, Self::Key(_) | Self::Money(_) | Self::Used | Self::Login | Self::Region(_))
+        matches!(self, Self::Key(_) | Self::Money(_) | Self::Used | Self::Login | Self::Region(_) | Self::ModelUnavailable | Self::GatewayEndpoint | Self::GatewayQuota(_))
     }
 
     pub fn text(self) -> String {
@@ -75,6 +98,15 @@ impl Trouble {
             Self::Key(a) => format!("{} {}", who(a), t("API Key 无效", "API key is invalid")),
             Self::Money(a) => t(format!("{} 余额不足", who(a)), format!("{} balance is empty", who(a))),
             Self::Used => t("ChatGPT 额度已用完", "ChatGPT usage limit reached").into(),
+            Self::ModelUnavailable => t("模型不可用，请切换模型或账号组", "Model unavailable. Switch model or group.").into(),
+            Self::GatewayEndpoint => t("找不到接口，请检查地址和协议", "Check the gateway URL and protocol.").into(),
+            Self::GatewayQuota(reset) => match reset.and_then(|s| chrono::DateTime::from_timestamp(s, 0)) {
+                Some(time) => {
+                    let at = time.with_timezone(&chrono::Local).format("%m-%d %H:%M:%S").to_string();
+                    t(format!("额度已用完，预计 {at} 恢复"), format!("Quota used up. Reset: {at}"))
+                }
+                None => t("网关上游额度已用完", "Upstream quota exhausted").into(),
+            },
             Self::Login => t("ChatGPT 登录已失效", "ChatGPT sign-in has expired").into(),
             Self::Busy(a) => t(format!("{} 繁忙", who(a)), format!("{} is busy", who(a))),
             Self::Region(a) => t(format!("{} 在当前地区不可用", who(a)), format!("{} isn’t available here", who(a))),
@@ -89,7 +121,7 @@ impl Trouble {
 
     pub fn cure(self) -> Option<Cure> {
         Some(match self {
-            Self::Key(_) | Self::Login | Self::Region(_) => Cure::Settings("account"),
+            Self::Key(_) | Self::Login | Self::Region(_) | Self::ModelUnavailable | Self::GatewayEndpoint | Self::GatewayQuota(_) => Cure::Settings("account"),
             Self::Money(Api::DeepSeek) => Cure::Web("pay-deepseek"),
             Self::Money(_) => Cure::Web("pay-api"),
             Self::Used => Cure::Web("usage"),
@@ -124,6 +156,22 @@ fn online() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gateway_distinguishes_missing_models_quota_and_temporary_limits() {
+        for message in ["HTTP 404 Not Found: model_not_found", "Model not served: not asked again before 14:41", "Model X is not supported by any configured account in this group"] {
+            assert_eq!(Trouble::gateway(message), Some(Trouble::ModelUnavailable));
+        }
+        assert_eq!(Trouble::gateway("HTTP 404 Not Found: unknown route"), Some(Trouble::GatewayEndpoint));
+        assert_eq!(Trouble::gateway("HTTP 429 Too Many Requests: rate_limit_exceeded"), None);
+        let raw = r#"HTTP 429: {"error":{"code":"insufficient_quota","resets_at":1798699630}}"#;
+        for e in [raw.to_owned(), serde_json::json!({"type":"error", "message":raw}).to_string()] {
+            let q = Trouble::gateway(&e).unwrap();
+            assert_eq!(q, Trouble::GatewayQuota(Some(1798699630)));
+            assert!(q.lasts() && q.text().contains(':'));
+        }
+        assert_eq!(Trouble::gateway("usage_limit_reached"), Some(Trouble::GatewayQuota(None)));
+    }
 
     #[test]
     fn errors_are_told_apart() {

@@ -286,7 +286,7 @@ async fn work(app: &Arc<App>, orders: &mut UnboundedReceiver<Order>) -> End {
     let args = Args { rest: vec!["--execute".into(), "--start".into()] };
     let run = AssertUnwindSafe(crate::run(cfg, prompts, args, Some(app.clone()))).catch_unwind();
     tokio::pin!(run);
-    let (mut again, mut at_once, mut tick) = (false, false, tokio::time::interval(Duration::from_millis(300)));
+    let (mut again, mut tick) = (false, tokio::time::interval(Duration::from_millis(300)));
     let end = loop {
         tokio::select! {
             r = &mut run => return match r {
@@ -297,13 +297,14 @@ async fn work(app: &Arc<App>, orders: &mut UnboundedReceiver<Order>) -> End {
             },
             o = orders.recv() => match o {
                 None | Some(Order::Quit) => break End::Quit,
-                Some(Order::Changed { now }) => {
-                    (again, at_once) = (true, at_once | now);
+                Some(Order::Changed { now: true }) => break End::Again,
+                Some(Order::Changed { now: false }) => {
+                    again = true;
                     tick.reset();
                 }
                 Some(Order::Wish(w)) => app.wish(w),
             },
-            _ = tick.tick(), if again && (at_once || !app.busy()) => break End::Again,
+            _ = tick.tick(), if again && !app.busy() => break End::Again,
         }
     };
     // before it is up there is nothing yet that has to be let go
