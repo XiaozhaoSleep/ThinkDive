@@ -584,8 +584,8 @@ fn rounded([l, t, w, h]: [f32; 4], r: f32, x: f32, y: f32) -> f32 {
     qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
 }
 
-/// The white strip with its shadow, and how much of each pixel it covers. `r`: left, top, width, height in pixels.
-fn strip(w: usize, h: usize, r: [f32; 4], k: f32, alpha: f32) -> (Picture, Vec<u8>) {
+/// The strip with its shadow, and how much of each pixel it covers. `r`: left, top, width, height in pixels.
+fn strip(w: usize, h: usize, r: [f32; 4], k: f32, alpha: f32, bg: Rgb) -> (Picture, Vec<u8>) {
     let (mut p, mut mask) = (Picture::new(w, h), vec![0; w * h]);
     if alpha <= 0.0 {
         return (p, mask);
@@ -607,8 +607,8 @@ fn strip(w: usize, h: usize, r: [f32; 4], k: f32, alpha: f32) -> (Picture, Vec<u
             };
             let i = y * w + x;
             let under = dark * (1.0 - cover);
-            let c = |s: u8| ((255.0 * cover + s as f32 * under) * alpha).round() as u8;
-            p.px[i * 4..][..4].copy_from_slice(&[c(SHADE.2), c(SHADE.1), c(SHADE.0), ((cover + under) * alpha * 255.0).round() as u8]);
+            let c = |v: u8, s: u8| ((v as f32 * cover + s as f32 * under) * alpha).round() as u8;
+            p.px[i * 4..][..4].copy_from_slice(&[c(bg.2, SHADE.2), c(bg.1, SHADE.1), c(bg.0, SHADE.0), ((cover + under) * alpha * 255.0).round() as u8]);
             mask[i] = (cover * alpha * 255.0).round() as u8;
         }
     }
@@ -744,6 +744,8 @@ impl Drop for Glass {
 /// Our pointer while it is not in the ball.
 struct Flight {
     glass: Glass,
+    /// Keep the drawn pointer on the real pointer when both are being moved together.
+    sync: bool,
     /// Where the work has it.
     at: Option<(i32, i32)>,
     /// When it left the ball, and how far from there the work began.
@@ -764,7 +766,7 @@ impl Flight {
     fn new(size: f32, rest: Duration) -> Result<Self> {
         let now = Instant::now();
         // the window with our marks goes right under the one of this class
-        Ok(Self { glass: Glass::new(w!("thinkdive pointer"))?, at: None, off: (now, (0.0, 0.0)), leaving: None, tapped: None, busy: now, stays: false, rest, size, plain: None })
+        Ok(Self { glass: Glass::new(w!("thinkdive pointer"))?, sync: false, at: None, off: (now, (0.0, 0.0)), leaving: None, tapped: None, busy: now, stays: false, rest, size, plain: None })
     }
 
     /// It is not in the ball.
@@ -776,7 +778,9 @@ impl Flight {
     fn go(&mut self, x: i32, y: i32, home: (f32, f32)) {
         let now = Instant::now();
         self.busy = now;
-        if self.at.is_none() || self.leaving.is_some() {
+        if self.sync {
+            self.leaving = None;
+        } else if self.at.is_none() || self.leaving.is_some() {
             let from = self.leaving.take().map_or(home, |l| self.on_the_way(l, home, now).0);
             self.off = (now, (from.0 - x as f32, from.1 - y as f32));
         }
@@ -792,6 +796,9 @@ impl Flight {
     /// Where it is seen, and how far along on its way home.
     fn seen(&self, home: (f32, f32), now: Instant) -> Option<((f32, f32), f32)> {
         let at = self.at?;
+        if self.sync {
+            return Some(((at.0 as f32, at.1 as f32), if self.leaving.is_some() { 1.0 } else { 0.0 }));
+        }
         if let Some(l) = self.leaving {
             return Some(self.on_the_way(l, home, now));
         }
@@ -800,7 +807,7 @@ impl Flight {
     }
 
     fn moves(&self, now: Instant) -> bool {
-        self.at.is_some() && (self.leaving.is_some() || self.tapped.is_some() || now.saturating_duration_since(self.off.0).as_secs_f32() < CATCH_UP)
+        self.at.is_some() && (self.leaving.is_some() || self.tapped.is_some() || !self.sync && now.saturating_duration_since(self.off.0).as_secs_f32() < CATCH_UP)
     }
 
     fn leave(&mut self, home: (f32, f32), now: Instant) {
@@ -813,6 +820,15 @@ impl Flight {
     fn draw(&mut self, pics: &Pictures, k: f32, home: (f32, f32), now: Instant) -> bool {
         if self.leaving.is_none() && !self.stays && self.at.is_some() && now.saturating_duration_since(self.busy) > self.rest {
             self.leave(home, now);
+        }
+        // A queued waypoint can already be stale when Windows paints the overlay.
+        if self.sync && self.out() && self.leaving.is_none() {
+            let mut p = POINT::default();
+            if unsafe { GetCursorPos(&mut p) }.is_err() {
+                self.glass.hide();
+                return false;
+            }
+            self.at = Some((p.x, p.y));
         }
         let Some((at, t)) = self.seen(home, now) else { return false };
         if t >= 1.0 {
@@ -865,8 +881,8 @@ enum Cmd {
     Leave,
     Told(Front),
     Engine(Engine),
-    /// Size of the pointer, and after how long it goes home.
-    Pointer(u32, Duration),
+    /// Size, idle timeout and whether to follow the system cursor.
+    Pointer(u32, Duration, bool),
     Hint(String),
     Pressed(Press),
     /// What the user types needs so much room, and what they have typed.
@@ -923,8 +939,8 @@ impl Ball {
         let _ = self.0.send(Cmd::Engine(e));
     }
 
-    pub fn pointer(&self, size: u32, rest: Duration) {
-        let _ = self.0.send(Cmd::Pointer(size, rest));
+    pub fn pointer(&self, size: u32, rest: Duration, sync: bool) {
+        let _ = self.0.send(Cmd::Pointer(size, rest, sync));
     }
 
     /// How to begin, for a moment.
@@ -1125,8 +1141,9 @@ impl Stage {
                 }
                 self.state.engine = e;
             }
-            Cmd::Pointer(size, rest) => {
+            Cmd::Pointer(size, rest, sync) => {
                 self.flight.rest = rest;
+                self.flight.sync = sync;
                 let flying = FLYING * size as f32 / USUAL;
                 if flying != self.flight.size && let Ok(p) = Pictures::new(self.k, flying) {
                     (self.pictures, self.flight.size, self.flight.plain) = (p, flying, None);
@@ -1287,7 +1304,12 @@ impl Stage {
         self.wide.go(l.w, now);
         self.high.go(l.h, now);
         self.top.go(l.top, now);
-        self.white.go(if look.bare() { 0.0 } else { 1.0 }, now);
+        if look.typing.is_some() {
+            // The native edit is opaque as soon as it appears.
+            self.white.jump(1.0);
+        } else {
+            self.white.go(if look.bare() { 0.0 } else { 1.0 }, now);
+        }
         self.grey.go(if look.pose == Pose::Off { 1.0 } else { 0.0 }, now);
         self.stir.go(if matches!(look.pose, Pose::Hear | Pose::Think) { 1.0 } else { 0.0 }, now);
         match look.pose {
@@ -1385,7 +1407,8 @@ impl Stage {
         let key = [size.0 as f32, size.1 as f32, x, y, w * k, white];
         let (flat, thin) = self.wobble(now);
         if self.strip.as_ref().is_none_or(|s| s.0 != key || self.high.moves(now) || self.wobbled.is_some()) {
-            let (p, mask) = strip(size.0, size.1, [x + thin * k, y + flat * k, (w - 2.0 * thin) * k, (h - 2.0 * flat) * k], k, white);
+            let bg = if look.typing.is_some() { type_box::BACKGROUND } else { WHITE };
+            let (p, mask) = strip(size.0, size.1, [x + thin * k, y + flat * k, (w - 2.0 * thin) * k, (h - 2.0 * flat) * k], k, white, bg);
             self.strip = Some((key, p, mask));
         }
         let (_, base, mask) = self.strip.as_ref().expect("made above");
@@ -1648,12 +1671,19 @@ mod tests {
 
     #[test]
     fn the_strip_is_white_with_a_soft_shadow() {
-        let (p, mask) = strip(200, 130, [40.0, 12.0, 120.0, 44.0], 1.0, 1.0);
+        let (p, mask) = strip(200, 130, [40.0, 12.0, 120.0, 44.0], 1.0, 1.0, WHITE);
         let px = |x: usize, y: usize| &p.px[(y * 200 + x) * 4..][..4];
         assert_eq!((px(100, 34), mask[34 * 200 + 100]), (&[255; 4][..], 255));
         let (near, far) = (px(100, 60)[3], px(100, 95)[3]);
         assert!((20..110).contains(&near) && far < near && px(3, 3)[3] < 8, "{near} {far}");
-        assert!(strip(20, 20, [0.0, 0.0, 20.0, 20.0], 1.0, 0.0).0.px.iter().all(|v| *v == 0));
+        assert!(strip(20, 20, [0.0, 0.0, 20.0, 20.0], 1.0, 0.0, WHITE).0.px.iter().all(|v| *v == 0));
+    }
+
+    #[test]
+    fn typing_strip_matches_the_native_edit() {
+        let Rgb(r, g, b) = type_box::BACKGROUND;
+        let (p, _) = strip(80, 44, [0.0, 0.0, 80.0, 44.0], 1.0, 1.0, type_box::BACKGROUND);
+        assert_eq!(&p.px[(22 * 80 + 40) * 4..][..4], &[b, g, r, 255]);
     }
 
     #[test]
@@ -1850,6 +1880,27 @@ mod tests {
             f.stays = false;
             assert!(!f.draw(&pics, 1.0, home, now + Duration::from_secs(61)) && f.leaving.is_some());
             assert!(f.draw(&pics, 1.0, home, now + Duration::from_secs(63)) && !f.out());
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn synchronized_pointer_has_no_visual_catch_up_lag() {
+        std::thread::spawn(|| unsafe {
+            use windows::Win32::System::StationsAndDesktops::*;
+            let d = CreateDesktopW(w!("thinkdive-ball-sync-test"), None, None, DESKTOP_CONTROL_FLAGS(0), GENERIC_ALL.0, None).unwrap();
+            SetThreadDesktop(d).unwrap();
+            let mut f = Flight::new(FLYING, Duration::from_secs(4)).unwrap();
+            let (home, now) = ((960.0, 30.0), Instant::now());
+            f.sync = true;
+            f.go(500, 600, home);
+            assert_eq!(f.seen(home, now).unwrap().0, (500.0, 600.0));
+            assert!(!f.moves(now));
+            f.go(-700, 400, home);
+            assert_eq!(f.seen(home, now).unwrap().0, (-700.0, 400.0));
+            f.leave(home, now);
+            assert_eq!(f.seen(home, now).unwrap().1, 1.0, "no phantom flight back to the ball");
         })
         .join()
         .unwrap();

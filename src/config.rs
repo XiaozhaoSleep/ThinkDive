@@ -97,7 +97,7 @@ section!(App { language: Language = Language::Auto });
 section!(Memory { keep_days: u32 = 7 });
 section!(Hotkeys { toggle: String = "ctrl+alt+shift+f9".into(), confirm: String = "ctrl+alt+shift+enter".into(), talk: String = "f8".into() });
 section!(Audio { microphone: String = String::new() });
-section!(Mouse { size: u32 = 20, rest_s: f64 = 4.0, speed: Speed = Speed::Fast, still_ms: u64 = 50, patience_ms: u64 = 2000, stroke_ms: u64 = 60 });
+section!(Mouse { size: u32 = 20, sync_pointer: bool = false, rest_s: f64 = 4.0, speed: Speed = Speed::Fast, still_ms: u64 = 50, patience_ms: u64 = 2000, stroke_ms: u64 = 60 });
 section!(Model { provider: String = OPENAI.into(), session: bool = true, quick: bool = true, film: bool = true, max_parallel: usize = 3, hedge_ms: u64 = 2500 });
 
 // USD per 1M tokens of a model the program does not know; all 0: its own table counts.

@@ -16,7 +16,7 @@ use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE, GW_OWNER, EnumWindows, GetAncestor, GetCursorPos, GetForegroundWindow, GetShellWindow,
+    GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE, GW_OWNER, EnumWindows, GetAncestor, GetClipCursor, GetCursorPos, GetForegroundWindow, GetShellWindow,
     GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowTextW, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
     IsWindowVisible, SetForegroundWindow, ShowWindowAsync, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
     SM_YVIRTUALSCREEN, SW_RESTORE, SW_SHOWNORMAL, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WindowFromPoint,
@@ -45,6 +45,7 @@ pub enum AppTarget {
 /// The pointer here is the user's own one. Every call returns false when Windows refused the event (for example the target window runs as administrator).
 pub trait InputSink: Send {
     fn cursor(&self) -> (i32, i32);
+    fn cursor_locked(&self) -> bool { false }
     fn move_to(&mut self, x: i32, y: i32) -> bool;
     fn button(&mut self, b: Button, down: bool) -> bool;
     fn key(&mut self, vk: u16, down: bool) -> bool;
@@ -299,6 +300,12 @@ fn normalized(v: i32, origin: i32, size: i32) -> i32 {
 }
 
 impl InputSink for RealInput {
+    fn cursor_locked(&self) -> bool {
+        // A hidden cursor alone does not imply pointer lock.
+        let mut clip = windows::Win32::Foundation::RECT::default();
+        unsafe { GetClipCursor(&mut clip) }.is_ok() && clip.right <= clip.left + 1 && clip.bottom <= clip.top + 1
+    }
+
     fn cursor(&self) -> (i32, i32) {
         let mut p = POINT::default();
         let _ = unsafe { GetCursorPos(&mut p) };

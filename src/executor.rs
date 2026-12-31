@@ -1,5 +1,5 @@
 //! Carries out one action at a time on its own thread: human-like pointer path, last-moment checks, instant abort.
-//! The path is walked by our own pointer. The user's pointer is borrowed only for the click itself and then put back.
+//! By default only our pointer walks the path. In sync mode the system cursor walks it too.
 use crate::action::Action;
 use crate::input::{AppTarget, InputSink, Button};
 use crate::config::Speed;
@@ -69,6 +69,7 @@ pub const TARGET_CHANGED: Why = ("the target area changed after your screenshot"
 const MARKS_CHANGED: Why = ("your marks on the screen changed after your screenshot; look at a fresh one before clicking", "标注已变化，需要新截图");
 const KEY_HELD: Why = ("the user is holding a modifier key", "用户按住了修饰键");
 const MOUSE_BUSY: Why = ("the user kept using the mouse", "用户正在使用鼠标");
+const CURSOR_LOCKED: Why = ("the application locked the system cursor; release pointer lock before clicking screen coordinates", "应用已锁定鼠标，请先解除锁定再按屏幕坐标点击");
 const LOOK_AGAIN: Why = ("needs a fresh look", "需要新截图");
 const REFUSED: Why = ("Windows refused the input", "Windows 拒绝了输入");
 const NO_START: Why = ("the start menu did not open", "开始菜单未打开");
@@ -237,6 +238,7 @@ pub struct Executor {
     pub patience: Duration,
     pub store: Arc<FrameStore>,
     pub speed: Speed,
+    pub sync_pointer: bool,
     pub settle: Settle,
     /// The least time for a piece of a line that is being drawn.
     pub stroke: Duration,
@@ -500,11 +502,11 @@ impl Executor {
             let t = i as f64 / n as f64;
             let s = if line { t } else { t * t * (3.0 - 2.0 * t) };
             let p = if i == n { to } else { ((from.0 as f64 + dx * s).round() as i32, (from.1 as f64 + dy * s).round() as i32) };
-            self.tip.at(p.0, p.1);
             if !self.practice {
                 self.last_press = Instant::now();
                 Self::sent(self.body.move_to(p.0, p.1))?;
             }
+            self.tip.at(p.0, p.1);
         }
         Ok(())
     }
@@ -541,11 +543,11 @@ impl Executor {
             return Err(Kind::Failed(OUT_OF_REACH));
         }
         self.wait_for_mouse(gen_)?;
-        self.tip.at(at.0, at.1);
         if !self.practice {
             self.lease.begin(|| self.body.cursor(), LONG_LOAN);
-            Self::sent(self.body.move_to(at.0, at.1))?;
+            self.position(at)?;
         }
+        self.tip.at(at.0, at.1);
         self.grab(gen_, b)
     }
 
@@ -614,13 +616,21 @@ impl Executor {
         if self.marks.rev() != b.marks { Err(Kind::Stale(MARKS_CHANGED)) } else { Ok(()) }
     }
 
-    /// Moves only our own pointer.
+    /// In sync mode Windows must confirm each waypoint before we show it.
     fn travel(&mut self, gen_: u64, x: i32, y: i32) -> Result<(), Kind> {
+        let sync = self.sync_pointer && !self.practice;
+        if sync {
+            self.wait_for_mouse(gen_)?;
+            self.live(gen_)?;
+            if self.body.cursor_locked() { return Err(Kind::Failed(CURSOR_LOCKED)); }
+        }
+        let started = Instant::now();
         // when it is not on the screen it comes in from the edge
         let from = self.tip.get().unwrap_or_else(|| {
             let f = self.store.latest();
             f.map_or((x, y), |f| way_in((x, y), [f.x, f.y, f.x + f.w as i32, f.y + f.h as i32]))
         });
+        let from = if sync { self.body.cursor() } else { from };
         let pace = match self.speed {
             Speed::Slow => SLOW,
             Speed::Fast if self.follows => IN_A_ROW,
@@ -630,9 +640,13 @@ impl Executor {
         let (t0, n) = (Instant::now(), pts.len());
         for (i, p) in pts.into_iter().enumerate() {
             self.live(gen_)?;
+            if sync && (self.lease.in_use(started.elapsed()) || self.body.buttons_held()) { let at = self.body.cursor(); self.tip.at(at.0, at.1); return Err(Kind::Stale(MOUSE_BUSY)); }
+            if sync { Self::sent(self.body.move_to(p.0, p.1))?; }
             self.tip.at(p.0, p.1);
             std::thread::sleep((t0 + dur * (i as u32 + 1) / n as u32).saturating_duration_since(Instant::now()));
         }
+        self.live(gen_)?;
+        if sync && (self.lease.in_use(started.elapsed()) || self.body.buttons_held()) { let at = self.body.cursor(); self.tip.at(at.0, at.1); return Err(Kind::Stale(MOUSE_BUSY)); }
         // shows it again if it was hidden and has nowhere to go
         self.tip.at(x, y);
         Ok(())
@@ -650,10 +664,21 @@ impl Executor {
         Ok(())
     }
 
-    /// Bring the user's pointer to the target, do something there, and put it back whatever happened.
+    /// A synchronized cursor already travelled here. Never warp it back after a takeover or recenter.
+    fn position(&mut self, to: Point) -> Result<(), Kind> {
+        if !self.sync_pointer {
+            return Self::sent(self.body.move_to(to.0, to.1));
+        }
+        if self.body.cursor_locked() { return Err(Kind::Failed(CURSOR_LOCKED)); }
+        if self.body.cursor() != to { return Err(Kind::Stale(MOUSE_BUSY)); }
+        Ok(())
+    }
+
+    /// Borrow the pointer for the action. Only the independent pointer needs restoring afterwards.
     /// With `park` it stays there until the user moves the mouse or the next step begins.
     fn borrow(&mut self, gen_: u64, to: Point, basis: &Basis, park: bool, f: impl FnOnce(&mut Self) -> Result<(), Kind>) -> Result<(), Kind> {
         self.wait_for_mouse(gen_)?;
+        if self.sync_pointer && !self.practice && self.body.cursor() != to { return Err(Kind::Stale(MOUSE_BUSY)); }
         // the last look at the target, just before anything there can react to the pointer
         self.check(basis, Some(to))?;
         self.live(gen_)?;
@@ -661,9 +686,9 @@ impl Executor {
             return f(self);
         }
         self.lease.begin(|| self.body.cursor(), LOAN);
-        let r = Self::sent(self.body.move_to(to.0, to.1)).and_then(|_| f(self));
+        let r = self.position(to).and_then(|_| f(self));
         self.free();
-        if park && r.is_ok() {
+        if park && !self.sync_pointer && r.is_ok() {
             self.lease.park();
         } else {
             self.give_back();
@@ -673,6 +698,9 @@ impl Executor {
 
     fn give_back(&mut self) {
         if self.grip.button.is_some() {
+            return;
+        }
+        if self.sync_pointer && self.lease.end_if_untouched() {
             return;
         }
         if let Some(p) = self.lease.home() {
@@ -882,6 +910,7 @@ impl Executor {
                 Some((g, ax, ay, r, t)) if (g, ax, ay) == (gen_, x, y) => {
                     *started = Some(t);
                     r?;
+                    if self.sync_pointer && !self.practice && (self.body.cursor() != (x, y) || self.lease.in_use(t.elapsed())) { return Err(Kind::Stale(MOUSE_BUSY)); }
                 }
                 _ => {
                     *started = Some(Instant::now());
@@ -931,9 +960,13 @@ impl Executor {
                 self.click(Button::Right)?;
                 nap(STAY_MENU - STAY);
             }
-            Action::DoubleClick { .. } => {
+            Action::DoubleClick { x, y } => {
                 self.click(Button::Left)?;
                 nap(HOLD);
+                if self.sync_pointer && !self.practice {
+                    self.live(gen_)?;
+                    self.position((*x, *y))?;
+                }
                 self.click(Button::Left)?;
             }
             Action::Drag { to, .. } => self.drag(gen_, *to)?,
@@ -1007,6 +1040,7 @@ mod tests {
         app: Mutex<Option<AppTarget>>,
         fg: AtomicU64,
         refuse: AtomicBool,
+        locked: AtomicBool,
         start: AtomicBool,
         /// An administrator window is in front and covers x < `admin_right`.
         admin: AtomicBool,
@@ -1030,6 +1064,9 @@ mod tests {
     }
 
     impl InputSink for FakeBody {
+        fn cursor_locked(&self) -> bool {
+            self.s.locked.load(Ordering::Relaxed)
+        }
         fn cursor(&self) -> (i32, i32) {
             self.at
         }
@@ -1115,10 +1152,15 @@ mod tests {
 
     fn rig_with(speed: Speed, practice: bool) -> Rig {
         let ms = Duration::from_millis;
-        rig_that_waits(speed, practice, Settle { first: ms(30), quiet: ms(20), max: ms(100) })
+        rig_that_waits(speed, practice, false, Settle { first: ms(30), quiet: ms(20), max: ms(100) })
     }
 
-    fn rig_that_waits(speed: Speed, practice: bool, settle: Settle) -> Rig {
+    fn synced() -> Rig {
+        let ms = Duration::from_millis;
+        rig_that_waits(Speed::Fast, false, true, Settle { first: ms(30), quiet: ms(20), max: ms(100) })
+    }
+
+    fn rig_that_waits(speed: Speed, practice: bool, sync_pointer: bool, settle: Settle) -> Rig {
         let ms = Duration::from_millis;
         let (s, store, gen_) = (Arc::new(Shared::default()), Arc::new(FrameStore::default()), Arc::new(AtomicU64::new(1)));
         store.push(flat(800, 600, 200));
@@ -1134,6 +1176,7 @@ mod tests {
             patience: ms(200),
             store: store.clone(),
             speed,
+            sync_pointer,
             settle,
             stroke: ms(60),
             generation: gen_.clone(),
@@ -1682,6 +1725,46 @@ mod tests {
     const FINE: Kind = Kind::Done { changed: false };
 
     #[test]
+    fn sync_stays_at_the_destination_for_both_kinds_of_drag() {
+        let r = synced();
+        assert_eq!(r.go(Action::Drag { x: 100, y: 100, to: (500, 100) }), FINE);
+        assert!(r.events().ends_with(&["to 500,100".into(), "Left up".into()]));
+        assert_eq!(r.lease.home(), None);
+        assert_eq!(r.go(to(300, 200)), FINE);
+        assert_eq!(r.lease.home(), None, "the next manual click must not be swallowed");
+        assert_eq!(r.go(hold("mouse_left")), FINE);
+        assert_eq!(r.go(to(340, 230)), FINE);
+        assert_eq!(r.go(Action::Release), FINE);
+        assert!(r.events().ends_with(&["to 340,230".into(), "Left up".into()]));
+        assert_eq!(r.lease.home(), None);
+    }
+
+    #[test]
+    fn sync_yields_a_held_button_to_the_user() {
+        let r = synced();
+        assert_eq!(r.go(to(120, 100)), FINE);
+        assert_eq!(r.go(hold("mouse_left")), FINE);
+        r.lease.on_move((60, -10), Instant::now());
+        assert_eq!(r.rx.recv_timeout(Duration::from_secs(2)).unwrap().kind, Kind::Failed(TAKEN_BACK));
+        assert!(r.events().ends_with(&["Left up".into(), "to 180,90".into()]));
+        assert_eq!(r.lease.home(), None);
+    }
+
+    #[test]
+    fn sync_does_not_click_through_a_cursor_lock() {
+        let r = synced();
+        r.s.locked.store(true, Ordering::Relaxed);
+        assert_eq!(r.go(Action::Click { x: 200, y: 150 }), Kind::Failed(CURSOR_LOCKED));
+        assert!(r.events().is_empty());
+        r.s.locked.store(false, Ordering::Relaxed);
+        let s = r.s.clone();
+        *r.s.meanwhile.lock().unwrap() = Some(Box::new(move || s.locked.store(true, Ordering::Relaxed)));
+        assert_eq!(r.go(Action::DoubleClick { x: 200, y: 150 }), Kind::Failed(CURSOR_LOCKED));
+        assert_eq!(buttons_and_keys(&r.events()), ["Left down", "Left up"]);
+        assert_eq!(r.lease.home(), None);
+    }
+
+    #[test]
     fn dragging_takes_the_pointer_all_the_way_and_brings_it_back() {
         let r = rig(Speed::Fast);
         let t = Instant::now();
@@ -1719,7 +1802,7 @@ mod tests {
     /// All steps of one answer, each at a place touched before; how long each took, and what the mouse did.
     fn in_a_row(speed: Speed, steps: &[Action]) -> (Vec<u128>, Vec<Vec<String>>) {
         let ms = Duration::from_millis;
-        let r = rig_that_waits(speed, false, Settle { first: ms(350), quiet: ms(150), max: ms(1500) });
+        let r = rig_that_waits(speed, false, false, Settle { first: ms(350), quiet: ms(150), max: ms(1500) });
         let one = |(i, a): (usize, &Action)| {
             r.next.set(steps.get(i + 1), true);
             let (kind, _, took) = r.then(a.clone());

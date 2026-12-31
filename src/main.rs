@@ -418,7 +418,7 @@ async fn run(mut cfg: config::Config, prompts: prompts::Prompts, mut args: Args,
     } else {
         let rest = Duration::from_secs_f64(cfg.mouse.rest_s);
         if let Some(a) = &face {
-            a.ball.pointer(cfg.mouse.size, rest);
+            a.ball.pointer(cfg.mouse.size, rest, execute && cfg.mouse.sync_pointer);
             overlay::Tip::new(a.ball.clone(), rest)
         } else {
             overlay::Overlay::start(stop.clone(), cfg.mouse.size, rest).map(|o| overlay::Tip::new(o, rest)).unwrap_or_else(|e| {
@@ -456,6 +456,7 @@ async fn run(mut cfg: config::Config, prompts: prompts::Prompts, mut args: Args,
         still: ms(cfg.mouse.still_ms),
         patience: ms(cfg.mouse.patience_ms),
         store: store.clone(),
+        sync_pointer: cfg.mouse.sync_pointer,
         speed: cfg.mouse.speed,
         settle: frame::Settle { first: ms(cfg.screen.first_change_ms), quiet: ms(cfg.screen.quiet_ms), max: ms(cfg.screen.max_settle_ms) },
         stroke: ms(cfg.mouse.stroke_ms),

@@ -17,6 +17,7 @@ enum Hold {
 
 struct State {
     hold: Hold,
+    origin: Point,
     home: Point,
     moved: Option<Instant>,
 }
@@ -34,7 +35,7 @@ pub struct Lease(Mutex<State>, AtomicBool);
 
 impl Default for Lease {
     fn default() -> Self {
-        Self(Mutex::new(State { hold: Hold::Free, home: (0, 0), moved: None }), AtomicBool::new(false))
+        Self(Mutex::new(State { hold: Hold::Free, origin: (0, 0), home: (0, 0), moved: None }), AtomicBool::new(false))
     }
 }
 
@@ -49,6 +50,7 @@ impl Lease {
         let mut s = self.0.lock().unwrap();
         if s.hold != Hold::Parked {
             s.home = cursor();
+            s.origin = s.home;
         }
         s.hold = Hold::Borrowed(Instant::now() + longest);
     }
@@ -82,6 +84,16 @@ impl Lease {
     pub fn home(&self) -> Option<Point> {
         let s = self.0.lock().unwrap();
         (s.hold != Hold::Free).then_some(s.home)
+    }
+
+    /// Leave a synchronized cursor at its destination unless the hook owes the user movement.
+    pub fn end_if_untouched(&self) -> bool {
+        let mut s = self.0.lock().unwrap();
+        if s.home != s.origin {
+            return false;
+        }
+        s.hold = Hold::Free;
+        true
     }
 
     pub fn end(&self) -> Option<Point> {

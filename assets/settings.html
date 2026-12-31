@@ -200,7 +200,7 @@ const WORDS = {
   zh: {
     plan: "ChatGPT 订阅", next: "继续", skip: "跳过", start: "开始", back: "返回", done: "完成", cancel: "取消", later: "稍后",
     connect: "连接", connecting: "正在连接…", connected: "已连接", connectTitle: "连接账号", getKey: "获取 API Key", paste: "粘贴", privacy: "隐私", browser: "在浏览器中继续", plango: "使用 ChatGPT 继续", planok: "已连接 ChatGPT 订阅", usage: "管理用量", swap: "更换 API Key", cut: "断开连接", out: "退出登录", balance: "余额",
-    model: "模型", speed: "速度", normal: "普通", quick: "快速", pointer: "鼠标速度", slow: "慢", fast: "快", language: "语言", prefs: "偏好", account: "账号", reset: "恢复默认", resetSure: "恢复默认设置？", restore: "恢复", restored: "已恢复", agent: "让 AI 帮你改", copied: "已复制",
+    model: "模型", speed: "速度", normal: "普通", quick: "快速", pointer: "鼠标速度", syncPointer: "虚拟与真实鼠标同步", no: "否", yes: "是", slow: "慢", fast: "快", language: "语言", prefs: "偏好", account: "账号", reset: "恢复默认", resetSure: "恢复默认设置？", restore: "恢复", restored: "已恢复", agent: "让 AI 帮你改", copied: "已复制",
     mic: "麦克风", mics: "系统默认", nomic: "没有麦克风", quiet: "没有声音", way: "说话方式", key: "按住说话", open: "直接说话", hot: "快捷键", press: "按下想用的键", badkey: "这个键不能用", hears: "语音识别", off: "关闭",
     tryKey: (k) => ["按住 ", k, " 说话"], tryOpen: "直接说话", add: "添加", drop: "删除", clearPrefs: "清空偏好", clearLog: "清空使用记录", sureP: "清空偏好？", sureL: "清空使用记录？", clear: "清空", cleared: "已清空",
     // what can be added with one press: on the button, and as it is written down; … is for the user to fill in
@@ -209,7 +209,7 @@ const WORDS = {
   en: {
     plan: "ChatGPT plan", next: "Continue", skip: "Skip", start: "Start", back: "Back", done: "Done", cancel: "Cancel", later: "Later",
     connect: "Connect", connecting: "Connecting…", connected: "Connected", connectTitle: "Connect an account", getKey: "Get an API key", paste: "Paste", privacy: "Privacy", browser: "Continue in your browser", plango: "Continue with ChatGPT", planok: "ChatGPT plan connected", usage: "Manage usage", swap: "Change API key", cut: "Disconnect", out: "Sign out", balance: "Balance",
-    model: "Model", speed: "Speed", normal: "Normal", quick: "Fast", pointer: "Pointer speed", slow: "Slow", fast: "Fast", language: "Language", prefs: "Preferences", account: "Account", reset: "Restore defaults", resetSure: "Restore defaults?", restore: "Restore", restored: "Restored", agent: "Let your AI change it", copied: "Copied",
+    model: "Model", speed: "Speed", normal: "Normal", quick: "Fast", pointer: "Pointer speed", syncPointer: "Sync virtual and real pointer", no: "No", yes: "Yes", slow: "Slow", fast: "Fast", language: "Language", prefs: "Preferences", account: "Account", reset: "Restore defaults", resetSure: "Restore defaults?", restore: "Restore", restored: "Restored", agent: "Let your AI change it", copied: "Copied",
     mic: "Microphone", mics: "System default", nomic: "No microphone", quiet: "No sound", way: "How to talk", key: "Hold to talk", open: "Just talk", hot: "Shortcut", press: "Press a key", badkey: "This key can’t be used", hears: "Speech recognition", off: "Off",
     tryKey: (k) => ["Hold ", k, " and talk"], tryOpen: "Just talk", add: "Add", drop: "Delete", clearPrefs: "Clear preferences", clearLog: "Clear history", sureP: "Clear preferences?", sureL: "Clear history?", clear: "Clear", cleared: "Cleared",
     ideas: [["Take more initiative", "Take more initiative"], ["Talk less", "Talk less"], ["Ask me first", "Ask me before you do anything"], ["Teach me", "Teach me how, do not do it for me"], ["Browser: …", "Use … as my browser"]],
@@ -467,7 +467,7 @@ const PAGES = {
 
   home: modelsPage,
   sound: () => [heading(tr("语音与输入","Voice & input")),el("div",{class:"rows"},choice(ways()),hotkey(),micRow()),cloud(state.use)&&panel(el("h2",{},tr("语音转写","Speech recognition")),el("p",{},tr("千问与网关负责桌面任务。可使用独立的 DeepSeek 或 OpenAI 密钥进行转写，也可以直接打字。","Use a separate DeepSeek or OpenAI key for speech, or type instead.")),["deepseek","api"].map(id=>text(name(id),()=>ask(id,"sound")))),micList()],
-  general: () => [heading(tr("通用设置","General")),el("div",{class:"rows"},state.rows.filter(r=>r.id==="pointer").map(choice),choice(langs())),
+  general: () => [heading(tr("通用设置","General")),el("div",{class:"rows"},state.rows.filter(r=>r.id==="pointer"||r.id==="sync_pointer").map(choice),choice(langs())),
     el("div", { class: "foot" }, sure("reset", "resetSure", "restore", () => { tell("reset"); say(w("restored")); }) || [text(w("reset"), () => move({ sure: "reset" }), { id: "reset" }), el("span", { style: "flex:1" }), text(w("agent"), () => { tell("agent"); say(w("copied")); }, { id: "agent" })]),
     el("div",{role:"status"},view.said),
   ],
@@ -618,7 +618,8 @@ function choose(id, value, words, mark) {
   }
   if (id === "lang") state.lang = value;
   if (id === "gpt" || id === "voice") state[id] = value;
-  say(id === "lang" ? (value === "zh" ? "中文" : "English") : words ? w(words) : "");
+  if (view.page === "general") view.said = "";
+  else say(id === "lang" ? (value === "zh" ? "中文" : "English") : words ? w(words) : "");
   fresh = mark || "";
   draw();
   fresh = "";

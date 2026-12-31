@@ -1,6 +1,7 @@
-//! Where the user types: a field without a frame that lies exactly on the white strip beside the ball. It is an ordinary input field of
+//! Where the user types: a field without a frame that lies exactly on the strip beside the ball. It is an ordinary input field of
 //! Windows, so that every input method works in it. It has the focus as long as it is there, and gives it back afterwards. It begins short,
 //! gets long once most of that is used, and then gets one line more at a time; the strip around it follows.
+use crate::annotate::Rgb;
 use anyhow::{Context, Result};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -13,6 +14,9 @@ use windows::Win32::UI::Controls::{EM_GETFIRSTVISIBLELINE, EM_GETLINECOUNT, EM_L
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
+
+pub(super) const BACKGROUND: Rgb = Rgb(241, 242, 244);
+const FIELD_BG: COLORREF = COLORREF(u32::from_le_bytes([BACKGROUND.0, BACKGROUND.1, BACKGROUND.2, 0]));
 
 /// How many are open. What is typed into it is not the user taking over, and the work does not go on beside it.
 static OPEN: AtomicU32 = AtomicU32::new(0);
@@ -93,8 +97,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_CTLCOLOREDIT => {
                 let dc = HDC(w.0 as *mut _);
                 SetTextColor(dc, COLORREF(0x2D2522));
-                SetBkColor(dc, COLORREF(0xFFFFFF));
+                SetBkColor(dc, FIELD_BG);
                 LRESULT(BRUSH.get().0 as isize)
+            }
+            // The host can extend past the edit during resizing. Its brush lives only for this window.
+            WM_ERASEBKGND => {
+                let mut area = RECT::default();
+                let _ = GetClientRect(h, &mut area);
+                LRESULT(FillRect(HDC(w.0 as *mut _), &area, BRUSH.get()) as isize)
             }
             // before it is drawn anew
             WM_COMMAND if (w.0 >> 16) as u32 == EN_UPDATE => {
@@ -273,9 +283,9 @@ unsafe fn make((x, y): (i32, i32), sizes: Sizes, font: f32, hint: Vec<u16>, on: 
     unsafe {
         let module = GetModuleHandleW(None)?;
         let class = w!("thinkdive line");
-        BRUSH.set(CreateSolidBrush(COLORREF(0xFFFFFF)));
+        BRUSH.set(CreateSolidBrush(FIELD_BG));
         // registering twice is harmless
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: module.into(), lpszClassName: class, hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0), hCursor: LoadCursorW(None, IDC_IBEAM)?, ..Default::default() });
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: module.into(), lpszClassName: class, hCursor: LoadCursorW(None, IDC_IBEAM)?, ..Default::default() });
         let letters = CreateFontW(-(font.round() as i32), 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Microsoft YaHei UI"));
         let row = {
             let (dc, mut m) = (GetDC(None), TEXTMETRICW::default());

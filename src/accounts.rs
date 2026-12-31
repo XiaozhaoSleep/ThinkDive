@@ -172,6 +172,7 @@ fn chosen(id: &str, value: &str, cfg: &Config) -> Option<Lines> {
         // only OpenAI has two speeds
         ("speed", "fast" | "normal") => line(&format!("provider.{}", gpt(cfg)), "tier", if value == "fast" { FAST } else { STANDARD }),
         ("pointer", "fast" | "slow") => line("mouse", "speed", value),
+        ("sync_pointer", "true" | "false") => vec![("mouse".into(), "sync_pointer", value.into())],
         ("lang", "zh" | "en") => line("app", "language", value),
         ("mic", _) => line("audio", "microphone", value),
         ("mode", "key" | "open") => talk(value == "open", cfg),
@@ -240,6 +241,7 @@ impl Accounts {
             rows.push(gives("speed", "speed", if [FAST, "priority"].contains(&cfg.provider.tier.as_str()) { "fast" } else { "normal" }, [["normal", "normal"], ["fast", "quick"]]));
         }
         rows.push(gives("pointer", "pointer", if cfg.mouse.speed == Speed::Slow { "slow" } else { "fast" }, [["slow", "slow"], ["fast", "fast"]]));
+        rows.push(gives("sync_pointer", "syncPointer", if cfg.mouse.sync_pointer { "true" } else { "false" }, [["false", "no"], ["true", "yes"]]));
         json!({
             "profiles": profiles,
             "profile": cfg.provider.name.strip_prefix("td_").unwrap_or(""),

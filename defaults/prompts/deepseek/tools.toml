@@ -4,7 +4,7 @@
 act = "用鼠标和键盘操作电脑：一步，或者好几步按顺序做，中间不再看屏幕。现在看得准的几步写在一次里。steps 里每一步以 do 开头，do 只有这几种：click、double_click、right_click、move、drag、hold、release、scroll、type_text、hotkey、open_app、pause、wait、task、take_note。"
 act_film = "还有 watch。"   # added with [model] film
 click = "左键点一下截图上的 (x, y)。原点在左上角。"
-target = "要点的是什么、长什么样、在哪一块或挨着什么，比如：顶上工具栏里的保存图标，软盘样子。"
+target = "要点的是什么、长什么样、在哪一块或挨着什么，比如：顶上工具栏里的保存图标，软盘样子。 对行列、顺序目标必须保留完整的容器、方向和序号，例如“表格从上数第2行、从左数第3列的格子”；不要只写“格子”。"
 small = "它左右很窄，或者旁边紧挨着差不多大小的，容易点到隔壁，就是 true：小图标、小箭头、小叉、复选框、日历里的一天、计算器的按键，还有成排的短菜单名和标签。单独的按钮、输入框、下拉框、列表里的一行、一整行的菜单项和链接，都是 false。"
 double_click = "双击，比如打开桌面图标或文件。"
 right_click = "右键点一下。"
@@ -32,7 +32,7 @@ remember = "记住用户以后都要怎样，或者改掉、去掉以前记的�
 switch_display = "换到另一块屏幕，下一张截图就是它的。坐标总是按你看到的那张截图算。"
 
 # the second look at a small target before it is clicked ([provider.*] second_look): a request of its own with an enlarged crop
-second_look = "图是电脑屏幕上放大了的一块。找到说的那个东西，指出它的正中间；图上真的没有，才 not_here。只调用一次函数。"
+second_look = "图是屏幕局部放大图。根据目标完整描述定位并指出中心；对行列序号，从原容器的首行首列计数，不把裁图边缘当起点。目标不在图中或起点、边界不足以确定目标时调用 not_here，不要猜测。只调用一次函数。"
 second_look_target = "要点的是：{target}"
 second_point = "它的正中间在这张图上的位置，单位是像素，原点在左上角。"
 second_not_here = "这张图上没有它。"

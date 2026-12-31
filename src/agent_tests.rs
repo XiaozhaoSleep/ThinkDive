@@ -2347,6 +2347,7 @@ async fn keypad_with(name: &str, per_answer: usize, session: bool, last: Option<
         still: ms(50),
         patience: ms(2000),
         store: r.a.store.clone(),
+        sync_pointer: false,
         speed: crate::config::Speed::Fast,
         settle: Settle { first: ms(350), quiet: ms(150), max: ms(1500) },
         stroke: ms(60),
