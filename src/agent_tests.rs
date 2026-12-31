@@ -1359,6 +1359,31 @@ async fn permanent_gateway_errors_stop_retries_and_discard_late_actions() {
 }
 
 #[tokio::test]
+async fn reasoning_rejection_is_corrected_once_without_repeating_the_task() {
+    let mut r = rig("reasoning-rejection");
+    r.hear("点一下确定", 0.9, 0.9);
+    let error = "HTTP 400: unsupported value for reasoning.effort. Supported values are: 'low', 'high'";
+    for _ in 0..2 {
+        let id = r.flight();
+        r.a.flights.retain(|&n, _| n == id);
+        r.a.on_model(id, (0, 0), ModelEv::Failed(error.into()));
+        assert_eq!(r.a.vision.provider.automatic, Some(crate::reasoning::Mode::Low));
+    }
+    assert!(r.a.troubled && r.a.flights.is_empty() && r.presses().is_empty());
+}
+
+#[tokio::test]
+async fn reasoning_rejection_after_a_click_never_replays_it() {
+    let mut r = rig("reasoning-click");
+    r.hear("点一下确定", 0.9, 0.9);
+    let id = r.flight();
+    r.reply(id, Action::Click { x: 100, y: 100 });
+    assert!(r.a.acting.is_some());
+    r.a.on_model(id, (0, 0), ModelEv::Failed("HTTP 400: unsupported parameter: reasoning.effort".into()));
+    assert!(r.a.troubled && r.a.flights.is_empty() && r.a.task.again.is_none());
+}
+
+#[tokio::test]
 async fn what_cannot_be_reached_is_tried_again_later() {
     let mut r = rig("again");
     r.hear("点一下确定", 0.9, 0.9);

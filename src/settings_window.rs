@@ -385,6 +385,7 @@ impl Window {
     fn on(&mut self, m: &Value) {
         let s = |k: &str| m[k].as_str().unwrap_or("");
         let who = Who::named(s("who"));
+        let candidate = |all: &crate::accounts::Accounts| all.candidate(who, s("id"), s("url"), s("model"), s("key"), m["chat"] == true);
         match s("do") {
             "ready" => {
                 self.ready = true;
@@ -432,36 +433,28 @@ impl Window {
                     }
                 });
             }
-            "useModel" => {
-                let Some(who) = who else { return };
-                let result = self.app.accounts().use_model(who, s("model"));
-                if result.is_ok() { self.app.changed(true); }
-                self.say(&json!({"say":"modelSaved", "seq":m["seq"], "error":result.err().map(|e| e.to_string()),
-                    "state":state_of(&self.app, self.mics.as_deref().unwrap_or_default())}));
-            }
-            "verifyGateway" => {
-                let profile = crate::compatible::Profile::new(s("id"), s("url"));
-                let (seq, key, model, chat) = (m["seq"].clone(), s("key").to_owned(), s("model").to_owned(), m["chat"] == true);
-                let all = self.app.accounts();
+            "verifyModel" => {
+                let seq = m["seq"].clone();
+                let candidate = candidate(&self.app.accounts());
+                let refresh = m["refresh"] == true;
                 self.later(async move {
-                    let result = match profile {
-                        Ok(p) => all.verify_gateway(&p, &model, &key, chat).await,
+                    let result = match candidate {
+                        Ok((p, auth)) => crate::reasoning::verify(&p, &auth, refresh).await,
                         Err(e) => Err(e),
                     };
-                    json!({"say":"gatewayChecked", "seq":seq, "error":result.err().map(|e| e.to_string())})
+                    json!({"say":"modelChecked", "seq":seq, "error":result.err().map(|e| e.to_string())})
                 });
             }
-            "enable" => {
+            "useModel" => {
                 let all = self.app.accounts();
                 let first = !all.ready();
-                let result = crate::compatible::Profile::new(s("id"), s("url"))
-                    .and_then(|p| all.enable(p, s("model"), s("key"), m["chat"] == true));
-                let mics = self.mics.clone().unwrap_or_default();
-                let reply = match result {
-                    Ok(()) => connected(&self.app, &mics, s("id"), first),
-                    Err(e) => json!({"say":"failed", "why":e.to_string()}),
-                };
-                self.say(&reply);
+                let result = candidate(&all).and_then(|(p, auth)| all.activate(who, &p, &auth, s("key")));
+                if result.is_ok() {
+                    if first { self.app.first_account(); }
+                    self.app.changed(true);
+                }
+                self.say(&json!({"say":"modelSaved", "seq":m["seq"], "mode":result.as_ref().ok().copied(),
+                    "error":result.err().map(|e| e.to_string()), "state":state_of(&self.app, self.mics.as_deref().unwrap_or_default())}));
             }
             "connect" => {
                 let (Some(who), app, key, to) = (who, self.app.clone(), s("key").to_string(), s("as").to_string()) else { return };

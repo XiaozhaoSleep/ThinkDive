@@ -135,6 +135,8 @@ impl Line {
         if self.http.is_some() {
             return Some(s.number);
         }
+        // Plans have no stream_id. Send concurrent independent questions by HTTP instead of mixing replies.
+        if self.auth.plan().is_some() && !s.lanes.is_empty() { return None; }
         if s.lanes.is_empty() && s.born.is_some_and(|b| b.elapsed() > OLD) {
             (s.out, s.born) = (None, None);
         }
@@ -346,6 +348,7 @@ impl Line {
         }
         let mut s = self.state.lock().unwrap();
         let out = s.out.clone().filter(|_| s.number == number).context("长连接已断开")?;
+        if self.auth.plan().is_some() && !s.lanes.is_empty() { bail!("订阅连接正在回答其他请求"); }
         let mut lanes = (s.turn..s.turn + LANES).map(|i| (i, format!("lane-{}", i % LANES)));
         let Some((i, lane)) = lanes.find(|(_, l)| !s.lanes.contains_key(l) && not != Some(l)) else {
             bail!("并发请求过多");
@@ -356,7 +359,7 @@ impl Line {
         drop(s);
         let b = body.as_object_mut().context("请求格式错误")?;
         b.insert("type".into(), json!("response.create"));
-        b.insert("stream_id".into(), json!(lane));
+        if self.auth.plan().is_none() { b.insert("stream_id".into(), json!(lane)); }
         b.remove("stream");
         // the other side keeps the conversation itself and does not know the field
         b.get_mut("input").and_then(Value::as_array_mut).into_iter().flatten().for_each(as_sent);

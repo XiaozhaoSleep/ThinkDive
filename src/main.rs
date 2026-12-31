@@ -38,6 +38,7 @@ mod overlay;
 mod phrases;
 mod pointer_lease;
 mod prompts;
+mod reasoning;
 mod replay;
 mod settings_window;
 mod sim;
@@ -371,6 +372,9 @@ async fn run(mut cfg: config::Config, prompts: prompts::Prompts, mut args: Args,
     let dir = PathBuf::from(&cfg.log.dir);
     let log = log::Log::start(&cfg.log)?;
     let auth = authorize(&cfg).await?;
+    if let Some(mode) = reasoning::cached(&cfg.provider, &auth) {
+        cfg.provider.use_mode(mode);
+    }
     let testing = wav.is_some() || sim_file.is_some();
     let ledger = ledger::Ledger::open(&dir.join("costs.jsonl"), if testing { cfg.budget.for_tests() } else { cfg.budget.clone() }, cfg.provider.price.clone())?.on_plan(auth.plan().is_some());
     let http = vision::client_for(cfg.provider.compatible())?;

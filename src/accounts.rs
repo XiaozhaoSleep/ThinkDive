@@ -313,10 +313,33 @@ impl Accounts {
         compatible::models(&p.url, Some(cfg.key(&p.key_env).context("请先连接 API Key")?)).await
     }
 
-    pub fn use_model(&self, who: Who, model: &str) -> Result<()> {
+    pub fn candidate(&self, who: Option<Who>, id: &str, url: &str, model: &str, key: &str, chat: bool) -> Result<(Provider, crate::auth::Auth)> {
         let cfg = self.config();
-        anyhow::ensure!(Has::of(&cfg).has(who), "请先连接账号");
-        self.write(Self::model_lines(&cfg, who, model)?)
+        let model = model.trim();
+        let Some(who) = who else {
+            let profile = Profile::new(id, url)?;
+            return profile.candidate(model, chat, profile.key(&cfg, key)?);
+        };
+        Self::model_lines(&cfg, who, model)?;
+        let auth = if who == Who::Plan { AuthMode::Chatgpt } else { AuthMode::ApiKey };
+        let mut p = cfg.named_with_auth(who.api().name(), Some(auth)).map_err(anyhow::Error::msg)?;
+        p.model = model.into();
+        let auth = if who == Who::Plan {
+            crate::auth::Auth::Plan(chatgpt::Plan::open().context("请先登录 ChatGPT 订阅")?)
+        } else {
+            crate::auth::Auth::Key(cfg.key(&p.key_env).context("请先连接 API Key")?)
+        };
+        Ok((p, auth))
+    }
+
+    pub fn activate(&self, who: Option<Who>, p: &Provider, auth: &crate::auth::Auth, key: &str) -> Result<crate::reasoning::Mode> {
+        let mode = crate::reasoning::fresh(p, auth).context("账号或模型已更改，请重新验证")?;
+        if let Some(who) = who {
+            self.write(Self::model_lines(&self.config(), who, &p.model)?)?;
+        } else {
+            self.enable(Profile::new(&p.name[3..], &p.url)?, &p.model, key, p.chat)?;
+        }
+        Ok(mode)
     }
 
     fn model_lines(cfg: &Config, who: Who, model: &str) -> Result<Lines> {
@@ -332,10 +355,6 @@ impl Accounts {
         let key = if who == Who::Plan { "plan_model" } else { "model" };
         lines.push((section, key, text(model)));
         Ok(lines)
-    }
-
-    pub async fn verify_gateway(&self, profile: &Profile, model: &str, input: &str, chat: bool) -> Result<()> {
-        profile.verify(model.trim(), chat, profile.key(&self.config(), input)?).await
     }
 
     pub fn enable(&self, p: Profile, model: &str, key: &str, chat: bool) -> Result<()> {

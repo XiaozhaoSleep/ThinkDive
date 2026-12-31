@@ -178,6 +178,7 @@ pub struct Provider {
     pub model: String,
     pub effort: String,
     pub think: String,
+    pub automatic: Option<crate::reasoning::Mode>,
     /// Empty: there is nothing to choose.
     pub tier: String,
     pub small_height: u32,
@@ -219,10 +220,12 @@ impl Provider {
         let s = String::from;
         match api {
             Api::OpenAi => Self {
+                automatic: None,
                 chat: false, name: s(OPENAI), api, auth: AuthMode::ApiKey, model: s("gpt-6.1-terra"), effort: s("none"), think: s("medium"), tier: s("fast"), small_height: 600, halves: false, show_press: false, second_look: false, ahead: false, twice: false, plain_after_ms: 0, keep_tokens: 32_000,
                 url: s(OPENAI_URL), key_env: s("OPENAI_API_KEY"), live: String::new(), transcribe: s(OPENAI), price: Price::default(), loose: Arc::default(),
             },
             Api::DeepSeek => Self {
+                automatic: None,
                 chat: false, name: s(DEEPSEEK), api, auth: AuthMode::ApiKey, model: s("deepseek-flash"), effort: s("none"), think: s("high"), tier: String::new(), small_height: 0, halves: false, show_press: true, second_look: true, ahead: true, twice: true, plain_after_ms: 4000, keep_tokens: 48_000,
                 url: s(DEEPSEEK_URL), key_env: s("DEEPSEEK_API_KEY"), live: String::new(), transcribe: s(DEEPSEEK), price: Price::default(), loose: Arc::default(),
             },
@@ -434,6 +437,7 @@ impl Config {
             auth,
             model: model.unwrap_or(base.model),
             effort: l.effort.unwrap_or(base.effort),
+            automatic: None,
             think: l.think.unwrap_or(base.think),
             tier: l.tier.unwrap_or(base.tier),
             small_height: l.small_height.unwrap_or(base.small_height),

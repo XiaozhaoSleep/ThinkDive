@@ -362,9 +362,23 @@ function notice(kind,message) {
   const button=document.getElementById("discover");
   button.disabled=kind==="busy" || kind==="checking";
   button.textContent=kind==="busy"?tr("识别中…","Finding…"):tr("识别模型","Detect");
-  document.getElementById("apply").disabled=kind==="checking" || currentModel();
+  document.getElementById("apply").disabled=kind==="checking";
 }
-const currentModel=()=>!!draft?.who && state.use===view.look && (draft.who==="deepseek" || draft.who===state.gpt) && draft.model.trim()===state.activeModel;
+const checkHint=()=>tr("请选择支持看图和工具调用的模型。保存时自动检测推理档位，可能计费，不发送屏幕内容。","Choose a vision model with tools. Saving may incur charges for a reasoning check. No screenshots are sent.");
+const selection=()=>draft.who?{who:draft.who,model:draft.model.trim()}:connection();
+function checkModel() {
+  draft.seq=++sequence;
+  const refresh=state.use===view.look && draft.model.trim()===state.activeModel &&
+    (draft.who?draft.who==="deepseek" || draft.who===state.gpt:draft.id===state.profile);
+  notice("checking",tr("正在验证模型、工具调用和推理档位…","Checking model, tools and reasoning…"));
+  tell("verifyModel",{...selection(),seq:draft.seq,refresh});
+}
+function reasoningNotice(mode) {
+  if(mode==="none") return tr("已默认关闭推理","Reasoning disabled by default");
+  const level={minimal:"Minimal",low:"Low",medium:"Medium",high:"High",xhigh:"XHigh",max:"Max"}[mode];
+  if(level) return tr("已使用最低推理档位："+level,"Lowest available reasoning effort: "+level);
+  return state.use==="gateway"?tr("推理由网关控制","Reasoning is managed by the gateway"):tr("推理由服务端控制","Reasoning is managed by the provider");
+}
 function discover() {
   notice("busy",tr("正在读取模型列表…","Reading available models…"));
   draft.seq=++sequence;
@@ -383,7 +397,6 @@ function modelFields(d) {
   const edited=()=>{
     if (d.kind==="checking") d.seq=++sequence;
     if (d.kind!=="busy") notice("","");
-    else document.getElementById("apply").disabled=currentModel();
   };
   const model=input("modelId","text",d.model,tr("选择或输入模型 ID","Select or enter model ID"),v=>{d.model=v;models.value=v;edited()});
   const models=el("select",{id:"models",onchange:e=>{model.value=d.model=e.target.value;edited();if(!d.model) model.focus()}});
@@ -414,10 +427,7 @@ function profilePanel() {
     if (d.kind==="checking") return;
     if (!d.model.trim()) { document.getElementById("modelId").focus();return notice("error",tr("请先选择或输入模型 ID","Choose a model first")); }
     if (q && !saved.saved && !d.key.trim()) {key.focus();return notice("error",tr("请填写百炼 API Key","Enter a DashScope API key"));}
-    d.seq=++sequence;
-    if (q) return tell("enable",connection());
-    notice("checking",tr("正在验证模型和工具调用…","Checking model and tool calling…"));
-    tell("verifyGateway",{...connection(),seq:d.seq});
+    checkModel();
   };
   return panel(
     el("div",{class:"bar"},el("h2",{},q?tr("千问直连","Qwen API"):tr("网关配置","Gateway settings")),q?el("div",{class:"links"},link(tr("获取 API Key ↗","Get API key ↗"),"key-qwen"),link(tr("账户充值 ↗","Recharge ↗"),"pay-qwen")):
@@ -425,7 +435,7 @@ function profilePanel() {
     !q && field("endpoint",tr("代理地址","Base URL"),url,text(tr("恢复默认","Default"),()=>{d.url=saved.default;d.key="";d.ids=[];draw();discover()})),
     el("div",{class:"pair"},field("secret",q?tr("百炼 API Key · 北京地域","DashScope API Key · Beijing"):"API Key",key),!q && field("wire",tr("接口协议","Protocol"),wire,null,"wire")),
     modelFields(d),
-    el("div",{class:"actions"},el("p",{},q?tr("桌面操作需要支持看图和工具调用的模型。语音转写需单独配置。","Choose a vision model with tools. Speech uses a separate key."):tr("请选择支持看图的模型。保存时会验证一次工具调用，可能计费，不发送屏幕内容。","Choose a vision model. Saving runs one potentially billable tool check without screen content.")),go(tr("保存并使用","Save & use"),save,{id:"apply",disabled:d.kind==="checking"})));
+    el("div",{class:"actions"},el("p",{},checkHint()),go(tr("保存并使用","Save & use"),save,{id:"apply",disabled:d.kind==="checking"})));
 }
 function populate(list,d) {
   list.replaceChildren(new Option(tr("手动输入","Manual ID"),""),...d.ids.map(id=>new Option(id,id)));
@@ -434,23 +444,21 @@ function populate(list,d) {
 function modelsPage() {
   const id=view.look, own=id==="gpt", there=own?state.acc.api||state.acc.plan:state.acc.deepseek;
   if (cloud(id)) return [channelButtons(),profilePanel()];
-  const rows=PAGES.account();
-  const who=!own?"deepseek":state.acc[state.gpt]?state.gpt:state.acc.plan?"plan":"api";
+  const who=!own?"deepseek":state.acc[view.account]?view.account:state.acc[state.gpt]?state.gpt:state.acc.plan?"plan":"api";
+  const rows=PAGES.account(who);
   if (!there) draft=null;
   else if (draft?.who!==who || draft.saved!==state.models[who]) {
     draft={who,saved:state.models[who],model:state.models[who],ids:[],kind:"",info:""};
   }
   const apply=()=>{
     if(!there) return ask(own?"plan":"deepseek","home");
-    if(draft.kind==="checking" || currentModel()) return;
+    if(draft.kind==="checking") return;
     if(!draft.model.trim()) {document.getElementById("modelId").focus();return notice("error",tr("请先选择或输入模型 ID","Choose a model first"));}
-    draft.seq=++sequence;
-    notice("checking",tr("正在保存…","Saving…"));
-    tell("useModel",{who,model:draft.model.trim(),seq:draft.seq});
+    checkModel();
   };
   return [channelButtons(),panel(el("h2",{},own?tr("GPT 账号","GPT account"):"DeepSeek"),rows[1],rows[2],state.rows.filter(r=>r.id==="speed"&&own).map(choice),
     there && modelFields(draft),
-    el("div",{class:"actions"},el("p",{},there?tr("桌面操作需要支持看图和工具调用的模型。","Choose a model with vision and tool calling."):own?tr("登录 ChatGPT 订阅，或连接 OpenAI API。","Sign in to ChatGPT or connect an API key."):tr("使用 DeepSeek 平台密钥，按 API 用量计费。","Use a DeepSeek API key. Usage is billed separately.")),go(there?tr("保存并使用","Save & use"):w("connect"),apply,{id:"apply",disabled:currentModel()||draft?.kind==="checking"})))];
+    el("div",{class:"actions"},el("p",{},there?checkHint():own?tr("登录 ChatGPT 订阅，或连接 OpenAI API。","Sign in to ChatGPT or connect an API key."):tr("使用 DeepSeek 平台密钥，按 API 用量计费。","Use a DeepSeek API key. Usage is billed separately.")),go(there?tr("保存并使用","Save & use"):w("connect"),apply,{id:"apply",disabled:draft?.kind==="checking"})))];
 }
 
 const PAGES = {
@@ -540,13 +548,13 @@ const PAGES = {
     ];
   },
 
-  account: () => {
-    const mine = view.look === "gpt", plan = mine && state.gpt === "plan", there = mine ? state.acc[state.gpt] : state.acc.deepseek, who = mine ? state.gpt : "deepseek";
+  account: (selected) => {
+    const mine = view.look === "gpt", who = mine ? selected || state.gpt : "deepseek", plan = who === "plan", there = state.acc[who];
     return [
       el("h1", {}, mine ? "GPT" : "DeepSeek"),
       el("div", { class: "rows", style: "margin-top:20px" },
         mine
-          ? ["plan", "api"].map((x) => accountRow(x, state.gpt === x && state.acc[x], state.acc[x], () => (state.acc[x] ? state.gpt !== x && choose("gpt", x, "", x) : ask(x, view.page))))
+          ? ["plan", "api"].map((x) => accountRow(x, who === x && state.acc[x], state.acc[x], () => state.acc[x] ? move({page:"home",look:"gpt",account:x}) : ask(x, view.page)))
           : accountRow("deepseek", state.acc.deepseek, state.acc.deepseek, () => state.acc.deepseek || ask("deepseek", view.page)),
         plan && there && el("button", { class: "row", id: "voice", onclick: () => move({ page: "voice", from:"account" }) }, el("span", {}, w("hears")), el("span", { class: "note" }, state.voice ? name(state.voice) : w("off")), icon("more")),
         !mine && there && balance && el("div", { class: "row" }, el("span", { class: "fill" }, w("balance")), el("span", { class: "note" }, balance))),
@@ -660,6 +668,7 @@ function grab() {
 }
 
 function move(to) {
+  if(to.page && !to.account) view.account=null;
   if(to.page==="first") to={...to,page:"home",look:"gpt"};
   if ((to.page && to.page!=="home") || (to.look && !cloud(to.look))) draft=null;
   if (view.grab) tell("grab", { on: false });
@@ -745,16 +754,20 @@ function level(v) {
 const SAYS = {
   modelSaved(m) {
     state=m.state;
-    if(!draft?.who || m.seq!==draft.seq || draft.kind!=="checking") return draw();
+    if(!draft || m.seq!==draft.seq || draft.kind!=="checking") return draw();
     if(m.error) return notice("error",m.error);
-    draft.saved=draft.model=state.models[draft.who];
-    draft.kind="ok"; draft.info=tr("已保存并切换模型。","Model saved and activated.");
-    draw();
+    if(draft.who) {
+      draft.saved=draft.model=state.models[draft.who];
+      draw();
+    } else {
+      selectSource(state.use,state.profile,false);
+    }
+    notice("ok",reasoningNotice(m.mode));
   },
-  gatewayChecked(m) {
-    if (!draft || view.page!=="home" || view.look!=="gateway" || draft.kind!=="checking" || m.seq!==draft.seq) return;
+  modelChecked(m) {
+    if (!draft || view.page!=="home" || draft.kind!=="checking" || m.seq!==draft.seq) return;
     if (m.error) return notice("error",m.error+tr("，未切换模型。",". Model unchanged."));
-    tell("enable",connection());
+    tell("useModel",{...selection(),seq:m.seq});
   },
   models(m) {
     if(!draft || m.seq!==draft.seq || view.page!=="home") return;
@@ -780,13 +793,6 @@ const SAYS = {
   },
   connected(m) {
     state = m.state;
-    if (draft && m.who===state.profile && cloud(state.use)) {
-      draft=null;
-      if(view.setup) return leave();
-      view.look=state.use;
-      selectSource(state.use,state.profile,false);
-      return notice("ok",state.use==="gateway"?tr("工具调用验证通过，已切换模型。","Tool check passed. Model activated."):tr("已保存并切换 · 尚未验证推理","Saved and active · inference not tested"));
-    }
     if (m.who === "plan") return move({ page: "linked" });
     if (view.page !== "key") return draw();
     if (view.from === "home") view.look=state.use;

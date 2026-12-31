@@ -64,35 +64,13 @@ impl Profile {
         Ok(())
     }
 
-    /// Only on explicit save. No screenshot, conversation, microphone or executable tool.
-    pub async fn verify(&self, model: &str, chat: bool, key: Option<Key>) -> Result<()> {
+    pub fn candidate(&self, model: &str, chat: bool, key: Option<Key>) -> Result<(Provider, crate::auth::Auth)> {
         ensure!(valid_model(model), "请选择或填写有效的模型 ID");
-        let client = Client::builder().redirect(reqwest::redirect::Policy::none()).build()?;
-        let provider = Provider { name: self.name.clone(), url: self.url.clone(), chat, model: model.into(), ..Provider::default() };
-        let auth = key.map_or_else(|| HeaderValue::from_static("Bearer thinkdive-local-no-auth"), |k| k.bearer());
-        let body = json!({
-            "model": model, "stream": true, "tool_choice": "required",
-            "input": [{"role":"user", "content":"Call check_connection once with no arguments."}],
-            "tools": [{"type":"function", "name":"check_connection", "description":"Confirm connectivity.",
-                "parameters":{"type":"object", "properties":{}, "additionalProperties":false}}]
-        });
-        let check = async {
-            let r = post(&client, &provider, &auth, body.to_string().into()).await?;
-            let status = r.status();
-            if !status.is_success() {
-                let body = r.text().await.unwrap_or_default();
-                if let Some(problem) = Trouble::gateway(&format!("HTTP {status}: {body}")) {
-                    bail!(problem.text());
-                }
-                match status.as_u16() {
-                    401 | 403 => bail!("网关鉴权失败，请检查密钥和账号权限"),
-                    429 => bail!("网关暂时限流，请稍后重试"),
-                    _ => bail!("验证失败（HTTP {status}），请检查模型和接口协议"),
-                }
-            }
-            crate::vision::check_gateway_reply(r).await
+        let provider = Provider {
+            name: self.name.clone(), url: self.url.clone(), chat: chat || self.name == "td_qwen",
+            model: model.into(), api: crate::config::Api::DeepSeek, ..Provider::default()
         };
-        tokio::time::timeout(Duration::from_secs(20), check).await.context("验证超时，请稍后重试")?
+        Ok((provider, crate::auth::Auth::Key(key.unwrap_or(Key::from("local", "thinkdive-local-no-auth")?))))
     }
 }
 
@@ -173,7 +151,10 @@ fn chat(body: &Value, qwen: bool) -> Result<Value> {
         }})).collect());
         if !qwen { out["tool_choice"] = json!("required"); }
     }
-    if qwen && body["model"].as_str().is_some_and(|m| m.starts_with("qwen3")) { out["enable_thinking"] = json!(false); }
+    if let Some(effort) = body["reasoning"]["effort"].as_str() {
+        if qwen && effort == "none" { out["enable_thinking"] = json!(false); }
+        else { out["reasoning_effort"] = json!(effort); }
+    }
     Ok(out)
 }
 
@@ -220,7 +201,6 @@ pub async fn post(client: &Client, p: &Provider, auth: &HeaderValue, bytes: byte
         body = chat(&body, p.name == "td_qwen")?;
         "chat/completions"
     } else {
-        body.as_object_mut().context("请求格式错误")?.remove("reasoning");
         body["store"] = json!(false);
         "responses"
     };
@@ -234,6 +214,9 @@ pub async fn post(client: &Client, p: &Provider, auth: &HeaderValue, bytes: byte
     let reply: Value = r.json().await.context("未收到完整的 Chat Completions 回复，请核对网关协议")?;
     if !reply["error"].is_null() {
         let error = reply["error"].to_string();
+        if crate::reasoning::fallback(&error, crate::reasoning::Mode::None, true).is_some() {
+            return Ok(http::Response::builder().status(400).body(error)?.into());
+        }
         if let Some(problem) = Trouble::gateway(&error) {
             return Ok(http::Response::builder().status(if matches!(problem, Trouble::GatewayQuota(_)) { 429 } else { 404 }).body(error)?.into());
         }
@@ -248,6 +231,18 @@ pub async fn post(client: &Client, p: &Provider, auth: &HeaderValue, bytes: byte
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn chat_uses_the_selected_protocol_without_model_name_guesses() {
+        let mut body = json!({"model":"selected","input":"test","reasoning":{"effort":"none"}});
+        assert_eq!(chat(&body, true).unwrap()["enable_thinking"], false);
+        assert_eq!(chat(&body, false).unwrap()["reasoning_effort"], "none");
+        body["reasoning"]["effort"] = json!("low");
+        assert_eq!(chat(&body, false).unwrap()["reasoning_effort"], "low");
+        body.as_object_mut().unwrap().remove("reasoning");
+        assert!(chat(&body, true).unwrap().get("enable_thinking").is_none());
+        assert!(chat(&body, false).unwrap().get("reasoning_effort").is_none());
+    }
 
     #[tokio::test]
     async fn model_discovery_uses_the_configured_base_and_filters_invalid_ids() {
@@ -291,10 +286,11 @@ mod tests {
             let http = format!("HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len());
             socket.write_all(http.as_bytes()).await.unwrap();
         };
+        let (p, auth) = profile.candidate("group/test", chat, None)?;
         let (result, _) = tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::join!(profile.verify("group/test", chat, None), serve)
+            tokio::join!(crate::reasoning::probe(&p, &auth), serve)
         }).await.expect("probe must contact the local test gateway");
-        result
+        result.map(|_| ())
     }
 
     #[tokio::test]

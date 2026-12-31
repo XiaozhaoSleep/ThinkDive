@@ -14,6 +14,7 @@ pub enum Trouble {
     Used,
     /// The gateway can list a model that no account in the group actually serves.
     ModelUnavailable,
+    Reasoning,
     GatewayEndpoint,
     GatewayQuota(Option<i64>),
     /// The ChatGPT account has to be connected anew.
@@ -89,7 +90,7 @@ impl Trouble {
 
     /// Asking again does not help: the user has to do something first.
     pub fn lasts(self) -> bool {
-        matches!(self, Self::Key(_) | Self::Money(_) | Self::Used | Self::Login | Self::Region(_) | Self::ModelUnavailable | Self::GatewayEndpoint | Self::GatewayQuota(_))
+        matches!(self, Self::Key(_) | Self::Money(_) | Self::Used | Self::Login | Self::Region(_) | Self::ModelUnavailable | Self::Reasoning | Self::GatewayEndpoint | Self::GatewayQuota(_))
     }
 
     pub fn text(self) -> String {
@@ -99,6 +100,7 @@ impl Trouble {
             Self::Money(a) => t(format!("{} 余额不足", who(a)), format!("{} balance is empty", who(a))),
             Self::Used => t("ChatGPT 额度已用完", "ChatGPT usage limit reached").into(),
             Self::ModelUnavailable => t("模型不可用，请切换模型或账号组", "Model unavailable. Switch model or group.").into(),
+            Self::Reasoning => t("推理参数被拒绝，请在模型设置中重新保存", "Reasoning rejected. Save the model again in settings.").into(),
             Self::GatewayEndpoint => t("找不到接口，请检查地址和协议", "Check the gateway URL and protocol.").into(),
             Self::GatewayQuota(reset) => match reset.and_then(|s| chrono::DateTime::from_timestamp(s, 0)) {
                 Some(time) => {
@@ -121,7 +123,7 @@ impl Trouble {
 
     pub fn cure(self) -> Option<Cure> {
         Some(match self {
-            Self::Key(_) | Self::Login | Self::Region(_) | Self::ModelUnavailable | Self::GatewayEndpoint | Self::GatewayQuota(_) => Cure::Settings("account"),
+            Self::Key(_) | Self::Login | Self::Region(_) | Self::ModelUnavailable | Self::Reasoning | Self::GatewayEndpoint | Self::GatewayQuota(_) => Cure::Settings("account"),
             Self::Money(Api::DeepSeek) => Cure::Web("pay-deepseek"),
             Self::Money(_) => Cure::Web("pay-api"),
             Self::Used => Cure::Web("usage"),

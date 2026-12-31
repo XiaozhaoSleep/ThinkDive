@@ -307,6 +307,13 @@ impl Plan {
         Ok(())
     }
 
+    pub fn account_fingerprint(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let saved = self.saved.lock().unwrap();
+        let id = if saved.subject.is_empty() { &saved.access } else { &saved.subject };
+        Sha256::digest(id.as_bytes()).into()
+    }
+
     /// The server did not take this token. Get another one.
     pub async fn renew_refused(&self, used: &HeaderValue) -> Result<()> {
         self.renew(used.to_str().unwrap_or("").trim_start_matches("Bearer ")).await

@@ -219,7 +219,7 @@ impl Pieces {
 }
 
 /// Read the same event stream as a desktop task, but never dispatch any calls.
-pub(crate) async fn check_gateway_reply(response: reqwest::Response) -> Result<()> {
+pub(crate) async fn check_gateway_reply(response: reqwest::Response) -> Result<Value> {
     let mut pieces = Pieces::Http { buf: vec![], stream: Box::pin(response.bytes_stream()) };
     while let Some(event) = pieces.next().await? {
         match event["type"].as_str() {
@@ -228,13 +228,10 @@ pub(crate) async fn check_gateway_reply(response: reqwest::Response) -> Result<(
                     items.iter().any(|i| i["type"] == "function_call" && i["name"] == "check_connection")
                 });
                 anyhow::ensure!(called, "模型未返回测试工具调用，请检查模型和协议");
-                return Ok(());
+                return Ok(event);
             }
             Some("error" | "response.failed" | "response.incomplete") => {
-                if let Some(problem) = crate::trouble::Trouble::gateway(&event.to_string()) {
-                    bail!(problem.text());
-                }
-                bail!("网关推理失败，请检查模型和账号权限");
+                return Ok(event);
             }
             _ => {}
         }
@@ -457,6 +454,7 @@ impl Vision {
     }
 
     async fn send_by(&self, to: &Provider, mut body: Value) -> Result<reqwest::Response> {
+        to.fit_reasoning(&mut body);
         let mut renewed = false;
         for _ in 0..3 {
             let auth = self.auth.header().await?;
@@ -501,7 +499,7 @@ impl Vision {
                 set("previous_response_id", json!(p.response));
             }
             input.extend(l.results.iter().map(|(id, r)| json!({"type": "function_call_output", "call_id": id, "output": r})));
-            if remembers && a.think != l.thinking {
+            if remembers && m.automatic.is_none() && a.think != l.thinking {
                 input.push(json!({"type": "configuration_update", "reasoning": {"effort": if a.think { &m.think } else { &m.effort }}}));
             }
         }
@@ -724,6 +722,7 @@ impl Vision {
         let kb = see.now.iter().chain(see.views.iter().map(|v| &v.1)).chain(see.film.iter().filter_map(|f| f.1.as_ref())).map(|u| u.len()).sum::<usize>() / 1024;
         let encoded = t0.elapsed().as_millis() as u64;
         let mut body = self.body(&a, &see);
+        self.provider.fit_reasoning(&mut body);
         if let Some(p) = self.auth.plan() {
             p.fit(&mut body)?;
         }
@@ -1281,6 +1280,7 @@ mod tests {
             results.push(("c".into(), "done".into()));
         }
         let (a, b) = (got.recv().await.unwrap(), got.recv().await.unwrap());
+        assert!(a.get("stream_id").is_none() && b.get("stream_id").is_none());
         assert!(a["tools"][0]["type"] == "namespace" && a["service_tier"] == "priority" && a.get("previous_response_id").is_none());
         assert_eq!((&b["previous_response_id"], &b["input"][0]["type"]), (&json!("r1"), &json!("function_call_output")));
         // a token that ends while the connection is open: the connection is given up, and a new one can be made

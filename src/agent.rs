@@ -2664,9 +2664,25 @@ impl Agent {
                 if (quick || looks) && self.marking.as_ref().is_none_or(|m| m.flight != id) {
                     return; // the request with the screenshot does the same job; and marks can do without a second look
                 }
+                let acted = self.task.steps.iter().any(|s| s.flight == id);
+                let provider = &self.cfg.provider;
+                let mode = provider.automatic.unwrap_or(crate::reasoning::Mode::None);
+                if let Some(next) = crate::reasoning::fallback(&err, mode, provider.compatible()) {
+                    // Let any twin finish first. Never replay a flight which has already issued an action.
+                    if !acted && self.flights.values().any(|f| !f.quick) { return; }
+                    if provider.automatic.is_some() { crate::reasoning::invalidate(provider, &self.vision.auth); }
+                    if acted || self.task.trouble != 0 || self.acting.is_some() {
+                        self.stop_task(&Trouble::Reasoning.text());
+                        self.trouble(Trouble::Reasoning);
+                        return;
+                    }
+                    self.cfg.provider.use_mode(next);
+                    Arc::make_mut(&mut self.vision).provider.use_mode(next);
+                    self.drop_flights(|f| f.quick);
+                    self.log.ev("reasoning_adjusted", json!({"effort": next}));
+                }
                 let known = Trouble::of(&err, self.cfg.provider.api);
                 self.task.trouble = if known.is_some_and(Trouble::lasts) { RETRIES } else { self.task.trouble } + 1;
-                let acted = self.task.steps.iter().any(|s| s.flight == id);
                 self.flight_over(id, "", None, None);
                 if let Some((_, why)) = self.held.take() {
                     self.ask(why);
