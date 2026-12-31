@@ -1,0 +1,52 @@
+src/chatgpt.rs
+  s_0adc2898f52277::t_59e5c34968e2bc 310-316
+src/config.rs
+  s_0adc2898f52277::t_59e5c34968e2bc 181,223,228,440
+src/agent_tests.rs
+  s_0adc2898f52277::t_c24e8837ff84f1 1361-1375
+  s_0adc2898f52277::t_e2d61d6a516c48 1376-1385
+src/agent.rs
+  s_0adc2898f52277::t_158602f9d5d569 2667-2671,2673-2680,2682-2683
+  s_0adc2898f52277::t_e2d61d6a516c48 2672,2681
+src/reasoning.rs
+  s_0adc2898f52277::t_56f9ff01c753a5 1-68,75-78,80-82,84-93,95-112
+  s_0adc2898f52277::t_9bc55fbd247cce 69-74,83
+  s_0adc2898f52277::t_e2d61d6a516c48 79,94,144-146
+  s_0adc2898f52277::t_c24e8837ff84f1 167-257
+  s_0adc2898f52277::t_f779cd2467d661 113-143,147-166
+src/conversation.rs
+  s_0adc2898f52277::t_f779cd2467d661 138-139,351,362
+assets/settings.html
+  s_0adc2898f52277::t_dedae1c6543245 365-380,430,438,447-448,455,457,461,551-552,557,671,757,759-765,767-768,770
+src/vision.rs
+  s_0adc2898f52277::t_d254725e430d21 1283
+  s_0adc2898f52277::t_f779cd2467d661 222,231,234,457,502,725
+src/accounts.rs
+  s_0adc2898f52277::t_9bc55fbd247cce 316,318-342
+src/compatible.rs
+  s_0adc2898f52277::t_c24e8837ff84f1 235-246
+  s_0adc2898f52277::t_3715414bb06d2d 67,69-71,73,154-157,217-219,289,291,293
+src/trouble.rs
+  s_0adc2898f52277::t_158602f9d5d569 17,93,103,126
+src/main.rs
+  s_0adc2898f52277::t_59e5c34968e2bc 41,375-377
+src/settings_window.rs
+  s_0adc2898f52277::t_d254725e430d21 388,436,438-439,441-442,445,448,451-454,456-457
+  s_0adc2898f52277::t_ec886fcd212619 437,455
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "19c933e5df0b285fe0fcfb979728f63a25219639",
+  "prompts": {},
+  "sessions": {
+    "s_0adc2898f52277": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f4485-8e39-7e12-ba7d-bb05e1a1959b",
+        "model": "codex-proxy-codex/gpt-6.3-astra"
+      },
+      "human_author": "小赵小赵丶天天睡觉 <1614130632@qq.com>"
+    }
+  }
+}
