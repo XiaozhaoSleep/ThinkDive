@@ -415,18 +415,29 @@ impl Window {
                 self.state();
             }
             "models" => {
-                let profile = crate::compatible::Profile::new(s("id"), s("url"));
+                let (id, url) = (s("id").to_owned(), s("url").to_owned());
                 let (seq, key, app) = (m["seq"].clone(), s("key").to_owned(), self.app.clone());
                 self.later(async move {
-                    let models = match profile {
-                        Ok(p) => app.accounts().discover(&p, &key).await,
-                        Err(e) => Err(e),
+                    let models = if let Some(who) = who {
+                        app.accounts().account_models(who).await
+                    } else {
+                        match crate::compatible::Profile::new(&id, &url) {
+                            Ok(p) => app.accounts().discover(&p, &key).await,
+                            Err(e) => Err(e),
+                        }
                     };
                     match models {
                         Ok(ids) => json!({"say":"models", "seq":seq, "ids":ids}),
                         Err(e) => json!({"say":"models", "seq":seq, "error":e.to_string()}),
                     }
                 });
+            }
+            "useModel" => {
+                let Some(who) = who else { return };
+                let result = self.app.accounts().use_model(who, s("model"));
+                if result.is_ok() { self.app.changed(true); }
+                self.say(&json!({"say":"modelSaved", "seq":m["seq"], "error":result.err().map(|e| e.to_string()),
+                    "state":state_of(&self.app, self.mics.as_deref().unwrap_or_default())}));
             }
             "verifyGateway" => {
                 let profile = crate::compatible::Profile::new(s("id"), s("url"));

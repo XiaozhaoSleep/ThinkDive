@@ -340,7 +340,7 @@ function rail() {
   const current=["prefs","sound","general"].includes(view.page)?view.page:"home";
   return el("nav",{class:"rail","aria-label":tr("设置","Settings")},el("div",{class:"brand"},el("i"),document.title),el("small",{},tr("应用设置","SETTINGS")),
     sections.filter(([id])=>id!=="prefs"||state.prefs).map(([page,title,path])=>el("button",{"aria-current":current===page?"page":null,onclick:()=>move({page,look:state.use})},symbol(path),title)),
-    el("div",{class:"current"},el("small",{},tr("当前使用","Active provider")),el("b",{},active()?namesOf()[state.use]:tr("未配置","Not set")),el("span",{},state.profiles[state.profile]?.model || (active()?name(state.use==="gpt"?state.gpt:"deepseek"):""))));
+    el("div",{class:"current"},el("small",{},tr("当前使用","Active provider")),el("b",{},active()?namesOf()[state.use]:tr("未配置","Not set")),el("span",{title:state.activeModel},active()?state.activeModel:"")));
 }
 let draft=null,sequence=0;
 function selectSource(look,id,scan=true) {
@@ -362,12 +362,13 @@ function notice(kind,message) {
   const button=document.getElementById("discover");
   button.disabled=kind==="busy" || kind==="checking";
   button.textContent=kind==="busy"?tr("识别中…","Finding…"):tr("识别模型","Detect");
-  document.getElementById("apply").disabled=kind==="checking";
+  document.getElementById("apply").disabled=kind==="checking" || currentModel();
 }
+const currentModel=()=>!!draft?.who && state.use===view.look && (draft.who==="deepseek" || draft.who===state.gpt) && draft.model.trim()===state.activeModel;
 function discover() {
   notice("busy",tr("正在读取模型列表…","Reading available models…"));
   draft.seq=++sequence;
-  tell("models",{...connection(),seq:draft.seq});
+  tell("models",{...(draft.who?{who:draft.who}:connection()),seq:draft.seq});
 }
 function channelButtons() {
   const titles=namesOf(), marks={gpt:"M12 3 20 8v8l-8 5-8-5V8z M8 10l4-2 4 2v4l-4 2-4-2z M4 8l4 2m8 4 4 2m-8 0v5",deepseek:"M3 11c4 1 7-5 12-2l3 2 3-4v5l-3 1C17 20 6 21 3 11z M12 12h.6",gateway:"M4 6h16v5H4z M4 14h16v5H4z M7 8.5h1m-1 8h1",qwen:"M12 2l5 7 5 1-4 5 1 6-7-3-7 3 1-6-4-5 5-1z M12 9l3 5H9z"};
@@ -376,11 +377,24 @@ function channelButtons() {
     el("button",{class:"channel "+id,"aria-pressed":String(id===view.look),onclick:()=>selectSource(id)},
       el("span",{class:"mark"},symbol(marks[id])),el("b",{},titles[id]),el("small",{},sub[id]),id===state.use && active() && el("span",{class:"activeTag"},tr("使用中","Active")))));
 }
+const field=(id,label,control,more,cls="")=>el("div",{class:"control "+cls},el("span",{},el("label",{for:id},label),more),control);
+const input=(id,type,value,placeholder,change)=>el("input",{id,type,value,placeholder,autocomplete:"off",spellcheck:"false",oninput:e=>change(e.target.value)});
+function modelFields(d) {
+  const edited=()=>{
+    if (d.kind==="checking") d.seq=++sequence;
+    if (d.kind!=="busy") notice("","");
+    else document.getElementById("apply").disabled=currentModel();
+  };
+  const model=input("modelId","text",d.model,tr("选择或输入模型 ID","Select or enter model ID"),v=>{d.model=v;models.value=v;edited()});
+  const models=el("select",{id:"models",onchange:e=>{model.value=d.model=e.target.value;edited();if(!d.model) model.focus()}});
+  const detect=el("button",{id:"discover",class:"outline",disabled:d.kind==="busy"||d.kind==="checking",onclick:discover},d.kind==="busy"?tr("识别中…","Finding…"):tr("识别模型","Detect"));
+  populate(models,d);
+  return [el("div",{class:"pair"},field("models",tr("可选模型","Available models"),models),field("modelId",tr("模型 ID","Model ID"),model),detect),
+    el("div",{id:"notice",class:"hint","data-kind":d.kind,role:"status","aria-live":"polite"},d.info)];
+}
 function profilePanel() {
   const d=draft, q=d.id==="qwen", saved=state.profiles[d.id];
   const link=(label,what)=>text(label,()=>tell("open",{what}));
-  const field=(id,label,control,more,cls="")=>el("div",{class:"control "+cls},el("span",{},el("label",{for:id},label),more),control);
-  const input=(id,type,value,placeholder,change)=>el("input",{id,type,value,placeholder,autocomplete:"off",spellcheck:"false",oninput:e=>change(e.target.value)});
   const reset=()=>{
     d.seq=++sequence; d.ids=[];
     populate(document.getElementById("models"),d);
@@ -389,33 +403,28 @@ function profilePanel() {
   const placeholder=()=>saved.saved && d.url.trim()===saved.url ? tr("已保存，留空保持不变","Saved · leave blank to keep") : q?"sk-…":tr("本地免鉴权可留空","Optional for local proxies");
   const key=input("secret","password",d.key,placeholder(),v=>{d.key=v;reset()});
   const url=input("endpoint","url",d.url,saved.default,v=>{
-    model.value=d.model=""; d.url=v; key.value=d.key=""; key.placeholder=placeholder(); reset();
+    document.getElementById("modelId").value=d.model=""; d.url=v; key.value=d.key=""; key.placeholder=placeholder(); reset();
   });
   const edited=()=>{
     if (d.kind==="checking") d.seq=++sequence;
     if (d.kind!=="busy") notice("","");
   };
   const wire=el("select",{id:"wire",onchange:e=>{d.chat=e.target.value==="chat";edited()}},["chat","responses"].map(id=>el("option",{value:id,selected:(id==="chat")===d.chat},id==="chat"?"Chat Completions":"Responses")));
-  const model=input("modelId","text",d.model,tr("选择或输入模型 ID","Select or enter model ID"),v=>{d.model=v;models.value=v;edited()});
-  const models=el("select",{id:"models",onchange:e=>{model.value=d.model=e.target.value;edited();if(!d.model) model.focus()}});
-  const detect=el("button",{id:"discover",class:"outline",disabled:d.kind==="busy"||d.kind==="checking",onclick:discover},d.kind==="busy"?tr("识别中…","Finding…"):tr("识别模型","Detect"));
   const save=()=>{
     if (d.kind==="checking") return;
-    if (!d.model.trim()) { model.focus();return notice("error",tr("请先选择或输入模型 ID","Choose a model first")); }
+    if (!d.model.trim()) { document.getElementById("modelId").focus();return notice("error",tr("请先选择或输入模型 ID","Choose a model first")); }
     if (q && !saved.saved && !d.key.trim()) {key.focus();return notice("error",tr("请填写百炼 API Key","Enter a DashScope API key"));}
     d.seq=++sequence;
     if (q) return tell("enable",connection());
     notice("checking",tr("正在验证模型和工具调用…","Checking model and tool calling…"));
     tell("verifyGateway",{...connection(),seq:d.seq});
   };
-  populate(models,d);
   return panel(
     el("div",{class:"bar"},el("h2",{},q?tr("千问直连","Qwen API"):tr("网关配置","Gateway settings")),q?el("div",{class:"links"},link(tr("获取 API Key ↗","Get API key ↗"),"key-qwen"),link(tr("账户充值 ↗","Recharge ↗"),"pay-qwen")):
       el("div",{class:"pair"},["magpie","cc_switch"].map(id=>el("button",{class:"chip","aria-pressed":String(d.id===id),onclick:()=>selectSource("gateway",id)},id==="magpie"?"Magpie":"CC Switch")))),
     !q && field("endpoint",tr("代理地址","Base URL"),url,text(tr("恢复默认","Default"),()=>{d.url=saved.default;d.key="";d.ids=[];draw();discover()})),
     el("div",{class:"pair"},field("secret",q?tr("百炼 API Key · 北京地域","DashScope API Key · Beijing"):"API Key",key),!q && field("wire",tr("接口协议","Protocol"),wire,null,"wire")),
-    el("div",{class:"pair"},field("models",tr("可选模型","Available models"),models),field("modelId",tr("模型 ID","Model ID"),model),detect),
-    el("div",{id:"notice",class:"hint","data-kind":d.kind,role:"status","aria-live":"polite"},d.info),
+    modelFields(d),
     el("div",{class:"actions"},el("p",{},q?tr("桌面操作需要支持看图和工具调用的模型。语音转写需单独配置。","Choose a vision model with tools. Speech uses a separate key."):tr("请选择支持看图的模型。保存时会验证一次工具调用，可能计费，不发送屏幕内容。","Choose a vision model. Saving runs one potentially billable tool check without screen content.")),go(tr("保存并使用","Save & use"),save,{id:"apply",disabled:d.kind==="checking"})));
 }
 function populate(list,d) {
@@ -426,14 +435,22 @@ function modelsPage() {
   const id=view.look, own=id==="gpt", there=own?state.acc.api||state.acc.plan:state.acc.deepseek;
   if (cloud(id)) return [channelButtons(),profilePanel()];
   const rows=PAGES.account();
+  const who=!own?"deepseek":state.acc[state.gpt]?state.gpt:state.acc.plan?"plan":"api";
+  if (!there) draft=null;
+  else if (draft?.who!==who || draft.saved!==state.models[who]) {
+    draft={who,saved:state.models[who],model:state.models[who],ids:[],kind:"",info:""};
+  }
   const apply=()=>{
     if(!there) return ask(own?"plan":"deepseek","home");
-    const who=state.acc[state.gpt]?state.gpt:state.acc.plan?"plan":"api";
-    if(own && who!==state.gpt) tell("set",{id:"gpt",value:who});
-    else tell("set",{id:"use",value:id});
+    if(draft.kind==="checking" || currentModel()) return;
+    if(!draft.model.trim()) {document.getElementById("modelId").focus();return notice("error",tr("请先选择或输入模型 ID","Choose a model first"));}
+    draft.seq=++sequence;
+    notice("checking",tr("正在保存…","Saving…"));
+    tell("useModel",{who,model:draft.model.trim(),seq:draft.seq});
   };
   return [channelButtons(),panel(el("h2",{},own?tr("GPT 账号","GPT account"):"DeepSeek"),rows[1],rows[2],state.rows.filter(r=>r.id==="speed"&&own).map(choice),
-    el("div",{class:"actions"},el("p",{},own?tr("登录 ChatGPT 订阅，或连接 OpenAI API。","Sign in to ChatGPT or connect an API key."):tr("使用 DeepSeek 平台密钥，按 API 用量计费。","Use a DeepSeek API key. Usage is billed separately.")),go(!there?w("connect"):state.use===id?tr("使用中","Active"):tr("使用此渠道","Use provider"),apply,{disabled:!!there&&state.use===id})))];
+    there && modelFields(draft),
+    el("div",{class:"actions"},el("p",{},there?tr("桌面操作需要支持看图和工具调用的模型。","Choose a model with vision and tool calling."):own?tr("登录 ChatGPT 订阅，或连接 OpenAI API。","Sign in to ChatGPT or connect an API key."):tr("使用 DeepSeek 平台密钥，按 API 用量计费。","Use a DeepSeek API key. Usage is billed separately.")),go(there?tr("保存并使用","Save & use"):w("connect"),apply,{id:"apply",disabled:currentModel()||draft?.kind==="checking"})))];
 }
 
 const PAGES = {
@@ -608,7 +625,7 @@ function say(words) {
   b.classList.add("tap");
   view.said = words;
   clearTimeout(talking);
-  talking = setTimeout(() => { view.said = ""; if (view.page === "home" && !draft) draw(); }, 1800);
+  talking = setTimeout(() => { view.said = ""; if (view.page === "home" && (!draft || draft.who)) draw(); }, 1800);
 }
 
 function choose(id, value, words, mark) {
@@ -672,13 +689,14 @@ function draw(other) {
   const back = BACK[view.page]?.(), skip = view.setup && SKIP[view.page];
   const desktop=["home","sound","general","prefs","account","voice","key","login","linked"].includes(view.page);
   if (view.page==="home" && !view.look) view.look=active()?state.use:"gpt";
-  if (view.page==="home" && cloud(view.look) && (!draft || (draft.id==="qwen")!==(view.look==="qwen"))) return selectSource(view.look);
+  if (view.page==="home" && cloud(view.look) && (!draft || draft.who || (draft.id==="qwen")!==(view.look==="qwen"))) return selectSource(view.look);
   const body=PAGES[view.page]().flat().filter(Boolean);
   const head=el("header", {}, back ? el("button", { class: "ico", "aria-label": w("back"), id: "back", onclick: () => move({ page: back }) }, icon("back")) : el("span"), skip && text(w("skip"), () => move({ page: skip }), { id: "skip" }));
   page.classList.toggle("workspace",desktop);
   if(desktop) {
     const desk=el("section",{class:"desk"},view.page==="home"?heading(tr("模型与连接","Models & connections"),view.setup&&back?head:el("p",{role:"status"},view.said)):back&&view.page!=="prefs"?head:null,...body);
     page.replaceChildren(rail(),desk);
+    if (draft?.who && !draft.seq) discover();
   } else page.replaceChildren(head,...body);
   const [size, y] = desktop ? [0,40] : BALL[view.page] || [0, 40];
   ball.style.transform = `translateY(${y - 100}px) scale(${(size || 60) / 200})`;
@@ -725,6 +743,14 @@ function level(v) {
 // --- what the program says ---
 
 const SAYS = {
+  modelSaved(m) {
+    state=m.state;
+    if(!draft?.who || m.seq!==draft.seq || draft.kind!=="checking") return draw();
+    if(m.error) return notice("error",m.error);
+    draft.saved=draft.model=state.models[draft.who];
+    draft.kind="ok"; draft.info=tr("已保存并切换模型。","Model saved and activated.");
+    draw();
+  },
   gatewayChecked(m) {
     if (!draft || view.page!=="home" || view.look!=="gateway" || draft.kind!=="checking" || m.seq!==draft.seq) return;
     if (m.error) return notice("error",m.error+tr("，未切换模型。",". Model unchanged."));
@@ -734,7 +760,7 @@ const SAYS = {
     if(!draft || m.seq!==draft.seq || view.page!=="home") return;
     if(m.error) return notice("error",m.error);
     draft.ids=m.ids;
-    if(!draft.model && document.activeElement?.id!=="modelId") document.getElementById("modelId").value=draft.model=m.ids[0];
+    if(!draft.who && !draft.model && document.activeElement?.id!=="modelId") document.getElementById("modelId").value=draft.model=m.ids[0];
     populate(document.getElementById("models"),draft);
     notice("ok",tr("已识别 "+m.ids.length+" 个模型",m.ids.length+" models found"));
   },

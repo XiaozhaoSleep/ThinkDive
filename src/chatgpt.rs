@@ -367,9 +367,19 @@ impl Plan {
 }
 
 fn listed(v: &Value) -> Result<Vec<(String, String)>> {
-    let all = v["models"].as_array().context("模型列表格式未知")?;
-    let shown = all.iter().filter(|m| m["visibility"] == "list");
-    Ok(shown.filter_map(|m| Some((m["slug"].as_str()?.into(), m["display_name"].as_str().unwrap_or("").into()))).collect())
+    let (all, field) = match v["models"].as_array() {
+        Some(all) => (all, "slug"),
+        None => (v["data"].as_array().context("模型列表格式未知")?, "id"),
+    };
+    let mut models = Vec::new();
+    for m in all {
+        if m["visibility"] != "list" && (field == "slug" || !m["visibility"].is_null()) { continue; }
+        if let Some(id) = m[field].as_str().filter(|id| crate::compatible::valid_model(id)) {
+            models.push((id.to_owned(), m["display_name"].as_str().unwrap_or("").to_owned()));
+        }
+    }
+    if models.is_empty() { bail!("未找到可用的订阅模型"); }
+    Ok(models)
 }
 
 async fn post(http: &Client, url: &str, form: &[(&str, &str)]) -> Result<(StatusCode, Value)> {
@@ -838,6 +848,8 @@ pub mod tests {
         assert_eq!(c(Value::Null), "");
         let m = json!({"models": [{"slug": "gpt-6.1-terra", "display_name": "Terra", "visibility": "list"}, {"slug": "x", "display_name": "X", "visibility": "hide"}]});
         assert_eq!(listed(&m).unwrap(), [("gpt-6.1-terra".to_string(), "Terra".to_string())]);
+        let api = json!({"data":[{"id":"gpt-test"}, {"id":"private", "visibility":"hide"}, {"id":""}]});
+        assert_eq!(listed(&api).unwrap(), [("gpt-test".to_string(), String::new())]);
         assert!(listed(&json!({"data": []})).is_err());
     }
 

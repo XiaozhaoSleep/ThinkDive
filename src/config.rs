@@ -148,6 +148,8 @@ lines!(ProviderLines {
     preset: String,
     auth: AuthMode,
     model: String,
+    /// The subscription can offer different models from the API key.
+    plan_model: String,
     effort: String,
     think: String,
     tier: String,
@@ -383,8 +385,7 @@ impl Config {
 
     /// Find the provider that is wanted, and look whether it all can work.
     fn settle(mut self, auth: Option<AuthMode>) -> Result<Self, String> {
-        self.provider = self.named(&self.model.provider)?;
-        self.provider.auth = auth.unwrap_or(self.provider.auth);
+        self.provider = self.named_with_auth(&self.model.provider, auth)?;
         if self.provider.compatible() {
             self.model.quick = false;
             self.model.max_parallel = 1;
@@ -402,6 +403,10 @@ impl Config {
 
     /// What is written down about this provider, completed by what the program is delivered with.
     pub fn named(&self, name: &str) -> Result<Provider, String> {
+        self.named_with_auth(name, None)
+    }
+
+    pub fn named_with_auth(&self, name: &str, auth: Option<AuthMode>) -> Result<Provider, String> {
         let name = name.trim();
         let found = self.providers.iter().find(|(n, _)| n.trim().eq_ignore_ascii_case(name));
         let Some(api) = found.and_then(|(_, l)| l.api.as_deref()).map_or_else(|| Api::named(name), Api::named) else {
@@ -420,12 +425,14 @@ impl Config {
         if own && (name.eq_ignore_ascii_case(LIVE) || name.is_empty() || name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|', '.'])) {
             return Err(format!("[provider.{name}]：名称不能用作文件夹名（对应 prompts/<name>/）"));
         }
+        let auth = auth.or(l.auth).unwrap_or(base.auth);
+        let model = if auth == AuthMode::Chatgpt { l.plan_model.or(l.model) } else { l.model };
         Ok(Provider {
             name: if own { found.map_or(name, |f| f.0).trim().into() } else { api.name().into() },
             api,
             chat: l.chat.unwrap_or(false),
-            auth: l.auth.unwrap_or(base.auth),
-            model: l.model.unwrap_or(base.model),
+            auth,
+            model: model.unwrap_or(base.model),
             effort: l.effort.unwrap_or(base.effort),
             think: l.think.unwrap_or(base.think),
             tier: l.tier.unwrap_or(base.tier),

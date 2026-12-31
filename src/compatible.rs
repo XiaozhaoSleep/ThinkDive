@@ -94,31 +94,31 @@ impl Profile {
         };
         tokio::time::timeout(Duration::from_secs(20), check).await.context("验证超时，请稍后重试")?
     }
+}
 
-    pub async fn models(&self, key: Option<Key>) -> Result<Vec<String>> {
-        let client = Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(15)).build()?;
-        let mut get = client.get(at(&self.url, "models"));
-        if let Some(k) = key { get = get.header("authorization", k.bearer()); }
-        let mut response = get.send().await.map_err(|_| anyhow::anyhow!("连接失败，请检查代理是否运行、地址和端口是否正确"))?;
-        match response.status().as_u16() {
-            200 => (),
-            401 | 403 => bail!("鉴权失败，请检查 API Key 或代理权限"),
-            404 | 405 => bail!("此地址不支持 /models，可手动填写模型 ID"),
-            s => bail!("识别失败（HTTP {s}），请检查网关地址或稍后重试"),
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await? {
-            ensure!(bytes.len() + chunk.len() <= 8 * 1024 * 1024, "模型列表过大");
-            bytes.extend_from_slice(&chunk);
-        }
-        let data: Value = serde_json::from_slice(&bytes).context("返回的不是模型列表，请检查地址")?;
-        let list = data["data"].as_array().or_else(|| data["models"].as_array()).or_else(|| data.as_array()).context("未找到模型列表，可手动填写模型 ID")?;
-        let mut models: Vec<_> = list.iter().filter_map(|v| v["id"].as_str().or_else(|| v.as_str())).filter(|s| valid_model(s)).map(String::from).collect();
-        models.sort();
-        models.dedup();
-        ensure!(!models.is_empty(), "未返回可用模型，可手动填写模型 ID");
-        Ok(models)
+pub async fn models(url: &str, key: Option<Key>) -> Result<Vec<String>> {
+    let client = Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(15)).build()?;
+    let mut get = client.get(at(url, "models"));
+    if let Some(k) = key { get = get.header("authorization", k.bearer()); }
+    let mut response = get.send().await.map_err(|_| anyhow::anyhow!("无法连接模型服务，请检查网络和服务地址"))?;
+    match response.status().as_u16() {
+        200 => (),
+        401 | 403 => bail!("鉴权失败，请检查 API Key 或账号权限"),
+        404 | 405 => bail!("此地址不支持 /models，可手动填写模型 ID"),
+        s => bail!("识别失败（HTTP {s}），请检查服务地址或稍后重试"),
     }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        ensure!(bytes.len() + chunk.len() <= 8 * 1024 * 1024, "模型列表过大");
+        bytes.extend_from_slice(&chunk);
+    }
+    let data: Value = serde_json::from_slice(&bytes).context("返回的不是模型列表，请检查地址")?;
+    let list = data["data"].as_array().or_else(|| data["models"].as_array()).or_else(|| data.as_array()).context("未找到模型列表，可手动填写模型 ID")?;
+    let mut models: Vec<_> = list.iter().filter_map(|v| v["id"].as_str().or_else(|| v.as_str())).filter(|s| valid_model(s)).map(String::from).collect();
+    models.sort();
+    models.dedup();
+    ensure!(!models.is_empty(), "未返回可用模型，可手动填写模型 ID");
+    Ok(models)
 }
 
 pub fn valid_model(s: &str) -> bool {
@@ -248,6 +248,27 @@ pub async fn post(client: &Client, p: &Provider, auth: &HeaderValue, bytes: byte
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn model_discovery_uses_the_configured_base_and_filters_invalid_ids() {
+        for base in ["", "/v1/"] {
+            let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}{base}", server.local_addr().unwrap());
+            let serve = async {
+                let (mut socket, _) = server.accept().await.unwrap();
+                let mut data = Vec::new();
+                while !data.ends_with(b"\r\n\r\n") { assert!(socket.read_buf(&mut data).await.unwrap() > 0); }
+                let headers = String::from_utf8(data).unwrap();
+                assert!(headers.starts_with(&format!("GET {}/models ", base.trim_end_matches('/'))));
+                assert!(headers.to_lowercase().contains("authorization: bearer test-only"));
+                let reply = json!({"data":[{"id":"model-b"},{"id":"model-a"},{"id":"model-a"},{"id":""},{"id":"x\ny"}]});
+                socket.write_all(format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{reply}").as_bytes()).await.unwrap();
+            };
+            let key = Key::from("test", "test-only").unwrap();
+            let (ids, _) = tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(models(&url, Some(key)), serve) }).await.unwrap();
+            assert_eq!(ids.unwrap(), ["model-a", "model-b"]);
+        }
+    }
 
     async fn probe(chat: bool, status: u16, reply: &str) -> Result<()> {
         let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

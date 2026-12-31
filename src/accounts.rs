@@ -244,6 +244,12 @@ impl Accounts {
         rows.push(gives("sync_pointer", "syncPointer", if cfg.mouse.sync_pointer { "true" } else { "false" }, [["false", "no"], ["true", "yes"]]));
         json!({
             "profiles": profiles,
+            "activeModel": cfg.provider.model,
+            "models": {
+                "deepseek": cfg.named(DEEPSEEK).map(|p| p.model).unwrap_or_default(),
+                "api": cfg.named_with_auth(OPENAI, Some(AuthMode::ApiKey)).map(|p| p.model).unwrap_or_default(),
+                "plan": cfg.named_with_auth(OPENAI, Some(AuthMode::Chatgpt)).map(|p| p.model).unwrap_or_default(),
+            },
             "profile": cfg.provider.name.strip_prefix("td_").unwrap_or(""),
             "use": if cfg.provider.compatible() { if cfg.provider.name == "td_qwen" { "qwen" } else { "gateway" } } else if cfg.provider.api == Api::DeepSeek { "deepseek" } else { "gpt" },
             "gpt": account.name(),
@@ -292,7 +298,40 @@ impl Accounts {
     }
 
     pub async fn discover(&self, profile: &Profile, input: &str) -> Result<Vec<String>> {
-        profile.models(profile.key(&self.config(), input)?).await
+        compatible::models(&profile.url, profile.key(&self.config(), input)?).await
+    }
+
+    pub async fn account_models(&self, who: Who) -> Result<Vec<String>> {
+        if who == Who::Plan {
+            let plan = chatgpt::Plan::open().context("请先登录 ChatGPT 订阅")?;
+            let models = plan.models().await.context("无法获取订阅模型，请检查网络和登录状态")?;
+            return Ok(models.into_iter().map(|(id, _)| id).collect());
+        }
+        // Only the account configuration supplies the address for its saved key.
+        let cfg = self.config();
+        let p = cfg.named(who.api().name()).map_err(anyhow::Error::msg)?;
+        compatible::models(&p.url, Some(cfg.key(&p.key_env).context("请先连接 API Key")?)).await
+    }
+
+    pub fn use_model(&self, who: Who, model: &str) -> Result<()> {
+        let cfg = self.config();
+        anyhow::ensure!(Has::of(&cfg).has(who), "请先连接账号");
+        self.write(Self::model_lines(&cfg, who, model)?)
+    }
+
+    fn model_lines(cfg: &Config, who: Who, model: &str) -> Result<Lines> {
+        let model = model.trim();
+        anyhow::ensure!(compatible::valid_model(model) && !model.contains(['?', '#', '\\']), "请填写有效的模型 ID");
+        let mut lines = Self::switch(cfg, who);
+        let section = format!("provider.{}", who.api().name());
+        if who == Who::Api {
+            // Older configurations share model between both sign-in methods.
+            let plan = cfg.named_with_auth(OPENAI, Some(AuthMode::Chatgpt)).map_err(anyhow::Error::msg)?;
+            lines.push((section.clone(), "plan_model", text(&plan.model)));
+        }
+        let key = if who == Who::Plan { "plan_model" } else { "model" };
+        lines.push((section, key, text(model)));
+        Ok(lines)
     }
 
     pub async fn verify_gateway(&self, profile: &Profile, model: &str, input: &str, chat: bool) -> Result<()> {
@@ -315,15 +354,15 @@ impl Accounts {
 
     pub fn set(&self, id: &str, value: &str) -> Result<()> {
         if id == "gpt" && let Some(who) = Who::named(value).filter(|w| *w != Who::DeepSeek) {
-            return self.write(self.switch(who));
+            return self.write(Self::switch(&self.config(), who));
         }
         self.write(chosen(id, value, &self.config()).with_context(|| format!("{id} = {value}"))?)
     }
 
     /// Use this account. What was only right for the plan does not stay behind.
-    fn switch(&self, who: Who) -> Lines {
+    fn switch(cfg: &Config, who: Who) -> Lines {
         let mut l = use_it(who);
-        if who == Who::Api && self.config().named(OPENAI).is_ok_and(|p| needs(&p) == Who::Plan) {
+        if who == Who::Api && cfg.named(OPENAI).is_ok_and(|p| needs(&p) == Who::Plan) {
             l.extend(hear_with(who));
         }
         l
@@ -354,7 +393,7 @@ impl Accounts {
                 "speech" => return Ok(()),
                 "voice" => hear_with(who),
                 "open" => [hear_with(who), talk(true, &self.config())].concat(),
-                _ => self.switch(who),
+                _ => Self::switch(&self.config(), who),
             })
         };
         keep().map_err(|e| format!("{e:#}"))
@@ -374,7 +413,7 @@ impl Accounts {
             Safe::usual().context(NO_HOME)?.cut(&p.key_env, &cfg.env_file)?;
         }
         if !cfg.provider.compatible() && needs(&cfg.provider) == who && let Some(other) = instead(who, Has::of(&cfg)) {
-            self.write(self.switch(other))?;
+            self.write(Self::switch(&cfg, other))?;
         }
         Ok(())
     }
@@ -459,6 +498,35 @@ mod tests {
         for (id, value) in [("voice", "plan"), ("speed", "\"\nkey = 1"), ("log.dir", "x"), ("lang", "fr"), ("key", "a"), ("key", "ctrl"), ("mode", "")] {
             assert!(chosen(id, value, &new).is_none(), "{id} {value}");
         }
+    }
+
+    #[test]
+    fn account_models_survive_switching_and_auth_overrides() {
+        let folder = std::env::temp_dir().join(format!("thinkdive-models-{}", std::process::id()));
+        let a = Accounts(Home(folder.clone()));
+        a.0.prepare().unwrap();
+        let load = |auth| Config::load(&a.0.settings(), None, auth).unwrap().provider;
+        let old = load(Some(AuthMode::Chatgpt)).model;
+        let save = |who, model| a.write(Accounts::model_lines(&a.config(), who, model).unwrap()).unwrap();
+        save(Who::Api, "api-test");
+        assert_eq!(load(Some(AuthMode::Chatgpt)).model, old);
+        save(Who::Plan, "plan-test");
+        assert_eq!(load(None).model, "plan-test");
+        assert_eq!(load(Some(AuthMode::ApiKey)).model, "api-test");
+        save(Who::DeepSeek, "  deepseek-test  ");
+        assert_eq!(load(None).model, "deepseek-test");
+        assert!(load(None).twice);
+        let s = a.state(&[]);
+        assert_eq!(s["activeModel"], "deepseek-test");
+        assert_eq!(s["models"], json!({"api":"api-test", "plan":"plan-test", "deepseek":"deepseek-test"}));
+        a.set("gpt", "plan").unwrap();
+        assert_eq!(load(None).model, "plan-test");
+        a.set("gpt", "api").unwrap();
+        assert_eq!(load(None).model, "api-test");
+        for invalid in [" ", "id\nother", "id # comment", "id?query"] {
+            assert!(Accounts::model_lines(&a.config(), Who::DeepSeek, invalid).is_err());
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
